@@ -1,0 +1,9 @@
+# build output; target/verify/ also holds program images of games made by verify.sh: never commit it
+/target/
+# program images and tables the tool writes when it is run from this folder
+*-standard.bin
+*-custom.bin
+*-table.bin
+*-table.json
+# local paths for verify.sh
+/verify.env
