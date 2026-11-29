@@ -7,3 +7,5 @@
 *-table.json
 # local paths for verify.sh
 /verify.env
+# release downloads made by release/package.sh
+/dist/

@@ -25,10 +25,42 @@ data: keep them to yourself. `patches/` holds the seven widescreen patch files o
 (its own, published AGPL files: the places a patch changes, the bytes it expects there and the bytes it puts
 there); they are built into the program.
 
+## Download
+
+Ready-made programs are on the releases page: https://github.com/djanice1980/cps3-conversion-tool/releases/latest
+
+- **Linux (x86_64):** download `cps3-conversion-tool-<version>-linux-x86_64.tar.gz`, then in a terminal:
+
+      tar xzf cps3-conversion-tool-<version>-linux-x86_64.tar.gz
+      cd cps3-conversion-tool-<version>-linux-x86_64
+      ./cps3table
+
+  That opens the window. It runs on distributions from 2020 on (it needs glibc 2.31 or newer: Ubuntu 20.04,
+  Debian 11, Fedora 32 and anything later) with a normal desktop (Wayland or X11, OpenGL). Nothing has to be
+  installed.
+- **Windows (64-bit):** download `cps3-conversion-tool-<version>-windows-x86_64.zip`, unpack it (right click,
+  "Extract All"), and double-click `cps3table.exe` in the unpacked folder. Nothing has to be installed. The
+  program is not signed, so Windows may show "Windows protected your PC" the first time: click "More info",
+  then "Run anyway".
+- **macOS:** there is no download. Building it yourself ([Build](#build)) may work; I have not tried.
+
+`<version>` stands for the number in the file name, for example `0.1.0`. Each release lists the SHA-256 sums of
+its files (`SHA256SUMS.txt`). To check a download on Linux: `sha256sum <file>`; on Windows, in PowerShell:
+`Get-FileHash <file>`.
+
+In the commands of this page, `./cps3table` means the program you downloaded, run from its folder. On Windows
+write `cps3table.exe` instead, in a Command Prompt opened in the unpacked folder. If you built it yourself, it
+is `./target/release/cps3table`.
+
+What was tested: the Linux file in a bare Ubuntu 20.04 system and on a current desktop; the Windows file under
+Wine 11 only, not yet on a real Windows PC. In both, the command line wrote the same files as the Python tool,
+and the window opened.
+
 ## Build
 
-Built and tested on Linux. It has not been built on Windows or macOS; the code uses nothing that is special to
-Linux, but nobody has tried.
+You only need this if you want to change the program or there is no download for your system. Built on Linux;
+the Windows program is cross-built from Linux (`release/build-windows.sh`). Building on Windows or macOS itself
+has not been tried.
 
 You need Rust. To see whether you have it:
 
@@ -58,7 +90,7 @@ need what any desktop has: Wayland or X11, OpenGL, and for the file choosers the
 ## Common jobs, step by step
 
 Five jobs people ask for, each shown two ways that do the same thing: **in the window**, and **as a command**
-of the same program (`cps3table` followed by words; [Build](#build) says where the program file is). Text in
+of the same program (`./cps3table` followed by words; [Download](#download) says how to write that on your system). Text in
 `<angle brackets>` is a placeholder you replace. What happens underneath is explained in the full guide of the
 CPS-3 widescreen project, [https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md); its Python tool
 takes the same commands.
@@ -114,7 +146,7 @@ The steps below do the same game by game, and can start from your own official s
 **One game, as a command:**
 
 ```bash
-./target/release/cps3table to-darksoft <your set>.zip --pack "<copy of the pack>" --bank <bank> --widescreen --write
+./cps3table to-darksoft <your set>.zip --pack "<copy of the pack>" --bank <bank> --widescreen --write
 ```
 
 For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics.
@@ -123,11 +155,11 @@ For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics.
 bank; the `--game` name is in the table:
 
 ```bash
-./target/release/cps3table from-darksoft "<original pack>" --bank <bank> --out banks
+./cps3table from-darksoft "<original pack>" --bank <bank> --out banks
 ```
 
 ```bash
-./target/release/cps3table to-darksoft banks/bank<bank>-standard.bin --game <name> --pack "<copy of the pack>" --bank <bank> --widescreen --no-gfx --write
+./cps3table to-darksoft banks/bank<bank>-standard.bin --game <name> --pack "<copy of the pack>" --bank <bank> --widescreen --no-gfx --write
 ```
 
 In the window: the first is the part **Bank to MAME set** of the Darksoft pack tab, the second is the same
@@ -138,21 +170,21 @@ steps as above with `banks/bank<bank>-standard.bin` as the **Source**, the game 
 Darksoft's file still holds encrypted). From your official set:
 
 ```bash
-./target/release/cps3table to-darksoft sfiii2n.zip --pack "<copy of the pack>" --bank 2 --write
+./cps3table to-darksoft sfiii2n.zip --pack "<copy of the pack>" --bank 2 --write
 ```
 
 or from the pack alone, three commands:
 
 ```bash
-./target/release/cps3table from-darksoft "<original pack>" --bank 2 --out banks
+./cps3table from-darksoft "<original pack>" --bank 2 --out banks
 ```
 
 ```bash
-./target/release/cps3table convert banks/bank2-custom.bin --to standard --out banks
+./cps3table convert banks/bank2-custom.bin --to standard --out banks
 ```
 
 ```bash
-./target/release/cps3table to-darksoft banks/bank2-custom-standard.bin --game sfiii2 --pack "<copy of the pack>" --bank 2 --no-gfx --write
+./cps3table to-darksoft banks/bank2-custom-standard.bin --game sfiii2 --pack "<copy of the pack>" --bank 2 --no-gfx --write
 ```
 
 **What "all fixes" means here.** Each bank written this way has:
@@ -177,7 +209,7 @@ Flash them the way you flash any Darksoft pack. Then turn widescreen on in each 
 Before you trust a Custom SH2 pack, check each bank you wrote:
 
 ```bash
-./target/release/cps3table check --pack "<copy of the pack>" --bank <bank>
+./cps3table check --pack "<copy of the pack>" --bank <bank>
 ```
 
 The line that matters is "reached from references, stored PLAIN in the Custom image": it must say 0. A
@@ -208,7 +240,7 @@ differ. Then tick **really write into the target pack** and press Run again.
 **As a command:**
 
 ```bash
-./target/release/cps3table copy-bank "<original pack>" --pack "<the pack you changed>" --bank all --write
+./cps3table copy-bank "<original pack>" --pack "<the pack you changed>" --bank all --write
 ```
 
 Without `--write` it only reports. `--bank 5` instead of `--bank all` puts back one game. Afterwards a second
@@ -235,7 +267,7 @@ new folder. Tick **also write the MiSTer files**. Press **Run**.
 **As a command:**
 
 ```bash
-./target/release/cps3table to-mame <your set>.zip --out <folder> --mister
+./cps3table to-mame <your set>.zip --out <folder> --mister
 ```
 
 In `<folder>/mister` you get `_Arcade/_CPS3 Widescreen/<game> (widescreen).mra`, `games/mame/<name>.zip` and a
@@ -262,7 +294,7 @@ MAME can run a CPS-3 game two ways, and "Custom SH2" can mean either. Pick the o
 Same run as job 4, without the MiSTer box:
 
 ```bash
-./target/release/cps3table to-mame <your set>.zip --out <folder>
+./cps3table to-mame <your set>.zip --out <folder>
 ```
 
 It writes `<folder>/mame/<MAME set>.zip` and prints the line that starts it, for example:
@@ -281,11 +313,11 @@ for testing a Custom SH2 image, not for playing. You need a BIOS for a key-0 car
 (guide, section 2). Two steps:
 
 ```bash
-./target/release/cps3table table <your set>.zip --widescreen --images --out wide
+./cps3table table <your set>.zip --widescreen --images --out wide
 ```
 
 ```bash
-./target/release/cps3table mame wide/<name>-custom.bin --table wide/<name>-table.json --bios <key-0 BIOS file> --gfx <your set>.zip --out mametest
+./cps3table mame wide/<name>-custom.bin --table wide/<name>-table.json --bios <key-0 BIOS file> --gfx <your set>.zip --out mametest
 ```
 
 The second command prints the two MAME lines to run it, plain and with the audit
@@ -312,7 +344,7 @@ their patched revisions at hand).
 
 Start the program with no arguments:
 
-    target/release/cps3table
+    ./cps3table
 
 The work runs in the background; the report pane at the bottom shows the same lines the command line prints, and
 an error is a line there too. The Run button is off while a job runs. "About / how it works" (top right) explains
@@ -385,7 +417,7 @@ With arguments the program is the command line, with the commands and options of
     cps3table check --pack <Darksoft pack dir> --bank <0-7> [--list N]
     cps3table --help
 
-Examples (`cps3table` stands for `target/release/cps3table`):
+Examples (`cps3table` stands for the program as you start it on your system, see [Download](#download)):
 
     # the table of 3rd Strike from a NO CD set, with both program images, into the folder out/
     cps3table table sfiii3nr1.zip --out out --images
@@ -507,7 +539,7 @@ does.
 
 Standard to Custom is the direction the analysis was measured on. Custom to Standard is exact for an image that
 stores its padding XORed (Capcom's 2nd Impact); for one that stores it plain, a table right in front of a routine
-nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in our round trips,
+nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in my round trips,
 207 for Warzard); the tool says how many such starts it saw, and `--data` keeps a range as data.
 
 Hints, for the rare program the analysis gets wrong (`table` takes them too; each may be given more than once):

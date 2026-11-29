@@ -85,7 +85,7 @@ plain (<name>-standard.bin), with the table.
 
 Standard to Custom is the direction the analysis was measured on. Custom to Standard is exact for an image that \
 stores its padding XORed (Capcom's 2nd Impact); for one that stores it plain, a table right in front of a routine \
-nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in our round trips, \
+nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in my round trips, \
 207 for Warzard); the tool says how many such starts it saw, and a data range keeps a range as data.
 
 The three hint fields are for the rare program the analysis gets wrong: an entry address is code though nothing \

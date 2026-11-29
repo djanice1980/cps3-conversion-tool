@@ -1,7 +1,7 @@
 //! What Darksoft changes in a game for his UltraSIMM kit, and the sum bytes of the test menu's SIMM check (port of
 //! that block of tools/cps3table.py).
 //!
-//! Read off his own files (each official program we hold against his bank of it). His BIOS (UltraBIOS /
+//! Read off his own files (each official program at hand, held against his bank of it). His BIOS (UltraBIOS /
 //! SuperBIOS) is laid out like 3rd Strike's and keeps the region its menu selects in RAM.
 
 use crate::crypt::mask_table;
