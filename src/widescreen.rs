@@ -1,7 +1,7 @@
 //! Recognizing a program, and this project's widescreen patches (port of that block of tools/cps3table.py and of
 //! its `identify` command).
 //!
-//! The seven patch files are built into the program (patches/ of this project, copies of the files of the CPS-3
+//! The nine patch files are built into the program (patches/ of this project, copies of the files of the CPS-3
 //! widescreen project); `--patches DIR` reads them from a folder instead.
 
 use crate::crypt::mask_table;
@@ -23,7 +23,7 @@ const OFFICIAL: [(&str, &str); 6] = [
 /// (patch file, the program it was made for, the file as built in), tried in this order: the first that fits is
 /// the one. 4rd Strike is a hack of 3rd Strike 990608 that uses the room Makoto Fix's patch puts its code in, so
 /// its patch comes after.
-const WIDESCREEN: [(&str, &str, &str); 7] = [
+const WIDESCREEN: [(&str, &str, &str); 9] = [
     (
         "bank0-sfiii-new-generation",
         "Street Fighter III New Generation 970204",
@@ -31,10 +31,16 @@ const WIDESCREEN: [(&str, &str, &str); 7] = [
     ),
     ("bank1-warzard", "Red Earth / Warzard 961121", include_str!("../patches/bank1-warzard.json")),
     ("bank3-jojos-venture", "JoJo's Venture 981202", include_str!("../patches/bank3-jojos-venture.json")),
+    ("jojos-venture-990128", "JoJo's Venture 990128", include_str!("../patches/jojos-venture-990128.json")),
     (
         "bank4-jojos-bizarre-adventure",
         "JoJo's Bizarre Adventure (HFTF) 990913",
         include_str!("../patches/bank4-jojos-bizarre-adventure.json"),
+    ),
+    (
+        "jojos-bizarre-adventure-990927",
+        "JoJo's Bizarre Adventure (HFTF) 990927",
+        include_str!("../patches/jojos-bizarre-adventure-990927.json"),
     ),
     (
         "bank5-sfiii-3rd-strike",
@@ -495,7 +501,7 @@ mod tests {
             vec!["widescreen patch: no patch files here (/no/such/folder); --patches DIR says where they are"]
         );
         assert!(load_patches(Some(env!("CARGO_MANIFEST_DIR"))).unwrap().is_empty());
-        assert_eq!(load_patches(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/patches"))).unwrap().len(), 7);
+        assert_eq!(load_patches(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/patches"))).unwrap().len(), 9);
     }
 
     #[test]

@@ -53,6 +53,7 @@ MODE="${1:-all}"
 LOW=(nice -n 19 chrt --idle 0 ionice -c 3)      # one process at a time, each run like this
 PATCHES="$(dirname "$(dirname "$PY")")/patches"  # the Python tool's patch files
 ST="$V/pack-stage"
+NOFIT="$V/nofit"
 
 [ -f "$PY" ] || { echo "the Python tool is not at $PY (set CPS3TABLE_PY)"; exit 2; }
 if [ "$MODE" = fresh ]; then rm -rf "$V/py" "$ST" "$V/banks"; fi
@@ -86,9 +87,11 @@ rs_case() {
 IMAGES=()
 for f in "$IMGS"/ours-*.bin; do [ -f "$f" ] && IMAGES+=("$(basename "$f" .bin)"); done
 WIDE=(sfiii3nr1 sfiii3 redearth)
+WIDE2=(jojo jojoba)                             # the newer revisions of the two JoJo games, which have patches too
 CASES1=(table-sfiii2n table-sfiii3nr1 table-sfiii3 table-jojo table-jojoba table-redearth table-redearth-ultrabios
         table-sfiii3nr1-ultrabios table-sfiii2n-ultrabios table-jojoba-ultrabios)
 for n in "${WIDE[@]}"; do CASES1+=("table-$n-widescreen" "table-$n-widescreen-ultrabios"); done
+for n in "${WIDE2[@]}"; do CASES1+=("table-$n-widescreen"); done
 for n in "${IMAGES[@]}"; do CASES1+=("custom-$n"); done
 CASES1+=(hints-ours-warzard)
 CASES2=()
@@ -109,6 +112,9 @@ phase1() {              # <py_case | rs_case>: the sets, and every plain image t
     for n in "${WIDE[@]}"; do
         $run "table-$n-widescreen" table "$SETS/$n.zip" --images --widescreen
         $run "table-$n-widescreen-ultrabios" table "$SETS/$n.zip" --images --widescreen --ultrabios
+    done
+    for n in "${WIDE2[@]}"; do
+        $run "table-$n-widescreen" table "$SETS/$n.zip" --images --widescreen
     done
     for n in "${IMAGES[@]}"; do
         $run "custom-$n" convert "$IMGS/$n.bin" --to custom
@@ -189,7 +195,14 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
     x error-size convert "$HERE/LICENSE" --to custom --out @OUT@
     x error-hint convert "$IMGS/ours-3s.bin" --to custom --entry 0600F1B3 --out @OUT@
     x error-range convert "$IMGS/ours-3s.bin" --to custom --code 06001000-06000FFE --out @OUT@
-    x error-widescreen-jojo table "$SETS/jojo.zip" --widescreen --images --out @OUT@
+    # programs that no patch fits: a 3rd Strike image and a 3rd Strike set with two bytes changed inside one place
+    # the patch changes (the nearest patch then fits at 38 of its 39 places)
+    if [ -f "$NOFIT/.made" ]; then
+        x identify-nofit-image identify "$NOFIT/sfiii3-standard-changed.bin" --game sfiii3
+        x identify-nofit-set identify "$NOFIT/set"
+        x error-table-widescreen-nofit table "$NOFIT/set" --widescreen --images --out @OUT@
+        x error-tomame-nofit to-mame "$NOFIT/set" --mister --out @OUT@
+    fi
     x error-widescreen-sfiii2n table "$SETS/sfiii2n.zip" --widescreen --images --out @OUT@
     x error-identify-size identify "$HERE/LICENSE"
     # a plain 2nd Impact image named as such: no patch needed (the stock Standard image of bank 2)
@@ -201,13 +214,15 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
     x tomame-sfiii3nr1-mister to-mame "$SETS/sfiii3nr1.zip" --mister --out @OUT@
     x tomame-sfiii3-mister-bios to-mame "$SETS/sfiii3.zip" --mister --bios "$SETS/sfiii3nr1.zip" --out @OUT@
     x tomame-sfiii3-no-bios to-mame "$SETS/sfiii3.zip" --out @OUT@
-    x error-tomame-jojoba to-mame "$SETS/jojoba.zip" --mister --out @OUT@
+    x tomame-jojoba-mister to-mame "$SETS/jojoba.zip" --mister --out @OUT@
+    x tomame-jojo to-mame "$SETS/jojo.zip" --out @OUT@
+    x tomame-jojoba to-mame "$SETS/jojoba.zip" --out @OUT@
+    x tomame-jojo-mister to-mame "$SETS/jojo.zip" --mister --out @OUT@
     if [ -d "$V/bios-folder" ]; then
         x tomame-sfiii3-bios-folder to-mame "$SETS/sfiii3.zip" --mister --bios "$V/bios-folder" --out @OUT@
     fi
     x error-tomame-sfiii3-mister-no-bios to-mame "$SETS/sfiii3.zip" --mister --out @OUT@
     x error-tomame-redearth to-mame "$SETS/redearth.zip" --mister --out @OUT@
-    x error-tomame-jojo to-mame "$SETS/jojo.zip" --mister --out @OUT@
     x error-tomame-sfiii2n to-mame "$SETS/sfiii2n.zip" --mister --out @OUT@
     if [ -d "$V/sets/sfiii3" ]; then
         x error-tomame-folder-no-gfx to-mame "$V/sets/sfiii3" --out @OUT@
@@ -266,6 +281,9 @@ pack_steps() {          # <step function>: the steps, in order. $copy and $src a
     $step todarksoft-widescreen-sfiii3nr1-bank5 to-darksoft "$SETS/sfiii3nr1.zip" --pack "$copy" --bank 5 --widescreen --write
     $step todarksoft-widescreen-sfiii3-bank6 to-darksoft "$SETS/sfiii3.zip" --pack "$copy" --bank 6 --no-gfx --widescreen --write
     $step todarksoft-widescreen-redearth-bank1 to-darksoft "$SETS/redearth.zip" --pack "$copy" --bank 1 --widescreen --write
+    # the newer revisions of the two JoJo games, from the sets
+    $step todarksoft-widescreen-jojo-bank3 to-darksoft "$SETS/jojo.zip" --pack "$copy" --bank 3 --widescreen --write
+    $step todarksoft-widescreen-jojoba-bank4 to-darksoft "$SETS/jojoba.zip" --pack "$copy" --bank 4 --widescreen --write
     for b in 0:sfiii 3:jojo 4:jojoba 7:sfiii3; do
         g="${b#*:}"; b="${b%%:*}"
         $step "todarksoft-widescreen-bank$b-image-$g" to-darksoft "$V/banks/bank$b-standard.bin" --game "$g" \
@@ -357,6 +375,23 @@ phase1 py_case
 [ $RUST = 1 ] && phase1 rs_case
 phase2 py_case
 [ $RUST = 1 ] && phase2 rs_case
+# programs that no patch fits, made from the plain 3rd Strike image of a case above and from the chips of the set:
+# two bytes turned over inside the first place the patch changes (060053DC on)
+FLIP='
+import sys
+d = bytearray(open(sys.argv[1], "rb").read())
+for a in sys.argv[2:]:
+    d[int(a, 16)] ^= 0xFF
+open(sys.argv[1], "wb").write(d)
+'
+if [ ! -f "$NOFIT/.made" ] && [ -f "$V/py/table-sfiii3nr1/sfiii3-standard.bin" ] && command -v unzip > /dev/null; then
+    rm -rf "$NOFIT"; mkdir -p "$NOFIT/set"
+    cp "$V/py/table-sfiii3nr1/sfiii3-standard.bin" "$NOFIT/sfiii3-standard-changed.bin" \
+        && unzip -j -o -q "$SETS/sfiii3nr1.zip" -d "$NOFIT/set" \
+        && python3 -I -c "$FLIP" "$NOFIT/sfiii3-standard-changed.bin" 53DC 53DD \
+        && python3 -I -c "$FLIP" "$NOFIT/set/sfiii3-simm1.0" 14F7 14F8 \
+        && touch "$NOFIT/.made"
+fi
 extras py
 [ $RUST = 1 ] && extras rs
 if [ $HAVE_PACK = 1 ]; then
@@ -460,7 +495,7 @@ n=0; bad=""
 for f in "$HERE"/patches/*.json; do
     n=$((n + 1)); cmp -s "$f" "$PATCHES/$(basename "$f")" || bad="$bad $(basename "$f")"
 done
-if [ -z "$bad" ] && [ $n = 7 ]; then
+if [ -z "$bad" ] && [ $n = 9 ]; then
     echo "the patch files built into the Rust tool: the same bytes as the Python tool's ($n files)"
 else
     echo "the patch files built into the Rust tool: DIFFER:$bad ($n files)"; xfail=1

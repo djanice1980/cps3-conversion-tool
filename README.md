@@ -21,7 +21,7 @@ It is a Rust port of `tools/cps3table.py` (with `sh2map.py` and `cps3crypt.py`) 
 and writes the same files, byte for byte (see [Checked against the Python tool](#checked-against-the-python-tool)).
 
 This repository holds no program images or other dumps of games. The program images the tool writes hold game
-data: keep them to yourself. `patches/` holds the seven widescreen patch files of the CPS-3 widescreen project
+data: keep them to yourself. `patches/` holds the nine widescreen patch files of the CPS-3 widescreen project
 (its own, published AGPL files: the places a patch changes, the bytes it expects there and the bytes it puts
 there); they are built into the program.
 
@@ -115,6 +115,18 @@ What is in which bank of the pack, and what the tool needs for it:
 
 A widescreen patch fits one revision only. If your set is another revision, the tool says "none fits" and
 writes nothing; use the bank's own program instead (job 1, "without an official set").
+
+**Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold older revisions of them. There
+are widescreen patches for two newer ones as well, so you can put a newer revision into the bank instead, from
+your own set, with the same command as any other game:
+
+| Bank | Game | Newer revision | Your MAME NO CD set | Note |
+|---|---|---|---|---|
+| 3 | JoJo's Venture | 990128, the last one | `jojon` | |
+| 4 | JoJo's Bizarre Adventure (HFTF) | 990927 | `jojobanr1` | not the last one: there is a 991015 (`jojoban`), for which there is no patch yet |
+
+The 990913 revision of HFTF that the pack holds can jump to address 0 in a long two-player game (it does so
+without any patch too; [README](https://github.com/djanice1980/CPS3-widescreen#status-and-known-issues)).
 
 ### Job 1: a Standard SH2 Darksoft pack with widescreen, all fixes, and the region from UltraBIOS
 
@@ -277,8 +289,8 @@ do. Then set SCREEN MODE to WIDE in the game's service menu.
 
 - The set must hold the game's NO CD BIOS chip. If the tool says it found none, name another set of yours
   that has it: `--bios <that set>.zip` (window: **Set with the BIOS chip**).
-- It works for New Generation, JoJo's Venture 981202, JoJo HFTF 990913 and 3rd Strike 990512 and 990608. Not
-  for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
+- It works for New Generation, JoJo's Venture 981202 and 990128, JoJo HFTF 990913 and 990927, and 3rd Strike
+  990512 and 990608. Not for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
   4rd Strike (not an official set). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
   pack ([README, "MiSTer"](https://github.com/djanice1980/CPS3-widescreen#mister)); they carry Darksoft's region change.
 
@@ -520,9 +532,9 @@ as it sits in a bank of his pack. It is on by default in `to-darksoft`.
 `to-darksoft`), so the table, the images and the bank are those of the widescreen game. A patch fits when the
 program holds, at every place the patch changes, exactly the bytes the patch was made against; that is checked
 first, and nothing is written when it does not. The patches are built into the program (`--patches DIR` for
-files in a folder); they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202, JoJo
-HFTF 990913, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its own and needs none). The
-patch says which of its bytes are instructions; those are taken as they are, the rest of it as data, and the game
+files in a folder); they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202 and
+990128, JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its own
+and needs none). The patch says which of its bytes are instructions; those are taken as they are, the rest of it as data, and the game
 around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), which the game itself
 does not have: its images come out two SIMMs long, and MAME's Red Earth machine, which has one, cannot run them.
 
@@ -677,14 +689,15 @@ Python references to make takes a good half hour; the references are kept under 
 takes a few minutes (`./verify.sh fresh` makes them again, which is needed after the Python tool changes).
 
 The cases: `table --images` on six official sets (2nd Impact, 3rd Strike twice, JoJo's Venture, JoJo HFTF, Red
-Earth), four of them again with `--ultrabios`, and three with `--widescreen`, with and without `--ultrabios`;
+Earth), four of them again with `--ultrabios`, three with `--widescreen`, with and without `--ultrabios`, and the
+two JoJo sets (990128 and 990927) with `--widescreen`;
 `convert --to custom` on eight plain images and `convert --to standard` on the eight Custom images that gives; one
-conversion with hints. In all 33 the table files, the JSON and the images are the same bytes as the Python
+conversion with hints. In all 35 the table files, the JSON and the images are the same bytes as the Python
 tool's, and so is the printed report. The extras compare the report and the exit code of `check`, the folder
 `mame` writes, a set given as a folder, what `from-darksoft` writes for two banks, `identify` on every set and on
 plain images, `to-mame` with and without `--mister` (the .mra and README.txt byte for byte, the zips member
-by member: names, contents and the fixed date), and the errors; and that the patch files built into the program
-are the Python tool's.
+by member: names, contents and the fixed date), a 3rd Strike image and a 3rd Strike set changed so that no patch
+fits them, and the errors; and that the patch files built into the program are the Python tool's.
 
 `to-darksoft` and `copy-bank` are compared on copies: the script copies the pack into `target/verify/` (two
 copies for each tool), runs the same steps on both tools' copies (dry runs, runs with `--write` of sets and plain
@@ -705,7 +718,7 @@ only read, its files are hashed before and after, and the copies are deleted whe
     src/tomame.rs     the command to-mame; src/mister-readme.txt and src/eeprom.txt are its texts
     src/kit.rs        Darksoft's changes to a game for his kit (--ultrabios), the sum bytes of the SIMM check
     src/widescreen.rs recognizing a program, the widescreen patches, the command identify
-    patches/          the seven widescreen patch files, built into the program
+    patches/          the nine widescreen patch files, built into the program
     src/main.rs       the program: arguments -> src/cli.rs, none -> src/gui.rs
     verify.sh         the comparison with the Python tool
 

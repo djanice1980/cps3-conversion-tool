@@ -65,8 +65,8 @@ same lines before it starts.
 are those of the widescreen game. A patch fits when the program holds, at every place the patch changes, exactly \
 the bytes the patch was made against; that is checked first, and the box cannot be ticked when none fits. The \
 patches are built into this program; they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's \
-Venture 981202, JoJo HFTF 990913, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its own \
-and needs none). The patch says which of its bytes are instructions; those are taken as they are, the rest of it \
+Venture 981202 and 990128, JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen \
+setting of its own and needs none). The patch says which of its bytes are instructions; those are taken as they are, the rest of it \
 as data, and the game around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), \
 which the game itself does not have: its images come out two SIMMs long, and MAME's Red Earth machine, which has \
 one, cannot run them.
