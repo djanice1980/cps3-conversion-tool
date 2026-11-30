@@ -11,11 +11,11 @@
 //!   BIOS, SIMM 1, 3, 4, 5, 2, 6.
 
 use crate::crypt::mask_table;
-use crate::kit::{BIOS_ID, family_code, undo_darksoft_changes};
+use crate::kit::{BIOS_ID, Makoto, family_code, makoto_state, undo_darksoft_changes};
 use crate::pack::{Chips, NBANK, bin_files, is_zip, pack_gfx_read, pack_program_read, read_gfx_chips, suffix};
 use crate::sh2map::BASE;
 use crate::table::{GAMES, Key, Log, be16, bytes_of, game, read_set};
-use crate::widescreen::{SIMM, State, as_plain, identify, load_patches, patch_state, with_changes};
+use crate::widescreen::{SIMM, State, as_plain, identify, load_patches, makoto, patch_state, with_changes};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -535,6 +535,8 @@ pub struct ToMameArgs {
     pub format: Option<String>,
     /// The same as format "both".
     pub mister: bool,
+    /// Put in Darksoft's fix of the Ken vs Makoto reset (3rd Strike 990512 only).
+    pub makoto_fix: bool,
     /// A folder with the patch files; None: the ones built in.
     pub patches: Option<String>,
 }
@@ -638,7 +640,7 @@ fn pack_for_mame(a: &ToMameArgs, log: Log) -> Result<(Vec<u8>, &'static Conf, Ch
     for line in &notes {
         log(&format!("  {line}"));
     }
-    let mut plain = with_changes(std_img, Key::Plain, &changes)?;
+    let mut plain = makoto(with_changes(std_img, Key::Plain, &changes)?, Key::Plain, a.makoto_fix, log)?;
     if patch_state(&plain, &patch.runs).0 != state {
         return Err(format!("to-mame: {} no longer fits once his changes are out; nothing written", patch.name));
     }
@@ -660,6 +662,11 @@ fn pack_for_mame(a: &ToMameArgs, log: Log) -> Result<(Vec<u8>, &'static Conf, Ch
     Ok((plain, conf, gfx))
 }
 
+/// " [Makoto fix]" for a program with Darksoft's Makoto fix in it, so its MRA is not named as the one without.
+fn makoto_title(plain: &[u8]) -> &'static str {
+    if makoto_state(plain) == Makoto::Applied { " [Makoto fix]" } else { "" }
+}
+
 /// An official set, or a bank of a Darksoft pack, with the widescreen patch as a MAME NO CD set and as MiSTer files
 /// (`format`).
 pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
@@ -677,7 +684,7 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
     if is_pack(&a.source) {
         let (plain, conf, gfx) = pack_for_mame(a, log)?;
         let keys = game(conf.key).and_then(|g| g.key).ok_or_else(|| format!("to-mame: no key for {}", conf.key))?;
-        let title = format!("{} [Darksoft pack, bank {}]", conf.title, a.bank.unwrap_or(0));
+        let title = format!("{} [Darksoft pack, bank {}]{}", conf.title, a.bank.unwrap_or(0), makoto_title(&plain));
         let origin = format!(
             "tools/cps3table.py from bank {} of your\n     Darksoft pack: his program with his changes for his BIOS taken \
              out and the widescreen patch, the region read from the BIOS",
@@ -713,7 +720,7 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
         None => Key::Zero,
         Some((k1, k2)) => Key::Game(k1, k2),
     };
-    let (stored, patch) = identify(Some(&name), stored, key, None, a.patches.as_deref(), true, log)?;
+    let (stored, patch) = identify(Some(&name), stored, key, None, a.patches.as_deref(), true, a.makoto_fix, log)?;
     let Some(keys) = g.key else {
         return Err(
             "to-mame: nothing to make. 2nd Impact has a wide screen setting of its own; your set is what MAME and \
@@ -750,7 +757,7 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
     ));
     let gfx = read_gfx_chips(&a.source)?;
     let bios_from = nonempty(&a.bios).unwrap_or(&a.source);
-    let title = format!("{} [official program]", conf.title);
+    let title = format!("{} [official program]{}", conf.title, makoto_title(&plain));
     let origin = "tools/cps3table.py from your own\n     set: the official program with the widescreen patch, the region read \
                   from the BIOS";
     write_set(a, &plain, conf, keys, gfx, Some(bios_from), fmt, &title, origin, log)

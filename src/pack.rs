@@ -496,6 +496,8 @@ pub struct ToDarksoftArgs {
     pub simm1_darksoft: bool,
     /// Apply this project's widescreen patch first, when one fits the program.
     pub widescreen: bool,
+    /// Put in Darksoft's fix of the Ken vs Makoto reset (3rd Strike 990512 only).
+    pub makoto_fix: bool,
     /// A folder with the patch files; None: the ones built in.
     pub patches: Option<String>,
     /// A set to take the graphics chips from (default: the source set).
@@ -523,6 +525,7 @@ impl Default for ToDarksoftArgs {
             sums: true,
             simm1_darksoft: false,
             widescreen: false,
+            makoto_fix: false,
             patches: None,
             gfx: None,
             no_gfx: false,
@@ -581,7 +584,8 @@ pub fn cmd_to_darksoft(a: &ToDarksoftArgs, log: Log) -> Result<(), String> {
     };
     // a set is looked up by its checksum; a plain image is not
     let official = key != Key::Plain;
-    let (stored, patch) = identify(name.as_deref(), stored, key, a.ultrabios, a.patches.as_deref(), official, log)?;
+    let (stored, patch) =
+        identify(name.as_deref(), stored, key, a.ultrabios, a.patches.as_deref(), official, a.makoto_fix, log)?;
     let (stored, key, marks) = widescreen(stored, key, patch, a.widescreen, log)?;
     if let Some(path) = a.gfx.as_deref().filter(|p| !p.is_empty()) {
         gfx = read_gfx_chips(path)?;

@@ -30,6 +30,41 @@ fn literals(game: &str) -> &'static [(u32, u32)] {
     }
 }
 
+/// Darksoft's fix of the Ken vs Makoto reset in 3rd Strike 990512 (the game resets when Ken's neutral throw KOs
+/// Makoto; Capcom fixed it in 990608, which also changed the game's balance, so tournaments keep 990512). His notes
+/// to the UniCD image "..._Unmodified_MakotoFix" (S1, 2019) call it a one-byte fix with two dots added to the date
+/// the game shows (99.05.12) so the fixed program can be told apart; the same three halfwords are in bank 5 of his
+/// UltraSIMM packs (2021-01-09 and 2021-04-02), which is 990512. His Standard and Custom images hold the same bytes
+/// there: data, stored plain. (address, Capcom's halfword, his halfword)
+pub const MAKOTO_FIX: &[Change] =
+    &[(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)];
+
+/// Whether the Makoto fix fits a plain program (3rd Strike 990512 as Capcom made it at those places), is in it, or
+/// neither.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Makoto {
+    Fits,
+    Applied,
+    No,
+}
+
+pub fn makoto_state(plain: &[u8]) -> Makoto {
+    let got: Vec<Option<u16>> = MAKOTO_FIX
+        .iter()
+        .map(|&(a, _, _)| {
+            let off = (a - BASE) as usize;
+            plain.get(off..off + 2).map(|b| u16::from_be_bytes([b[0], b[1]]))
+        })
+        .collect();
+    if got.iter().zip(MAKOTO_FIX).all(|(g, c)| *g == Some(c.1)) {
+        Makoto::Fits
+    } else if got.iter().zip(MAKOTO_FIX).all(|(g, c)| *g == Some(c.2)) {
+        Makoto::Applied
+    } else {
+        Makoto::No
+    }
+}
+
 /// Changes of one revision, (address, official halfword, his): made only where every official halfword is there.
 fn revision(game: &str) -> &'static [&'static [Change]] {
     match game {
@@ -48,8 +83,8 @@ fn revision(game: &str) -> &'static [&'static [Change]] {
             (0x06011122, 0x8B22, 0x8B5A),
             (0x0601F50A, 0x2008, 0x3000),
         ]],
-        // 3rd Strike 990512: dots in the date string and one data halfword (what the last is for is not known)
-        "sfiii3" => &[&[(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)]],
+        // 3rd Strike 990512: his Makoto fix (above)
+        "sfiii3" => &[MAKOTO_FIX],
         // JoJo HFTF 990927: an asterisk in the title string. 991015 (he made no version of it): the same halfword
         // of the same string, which sits 0x4C lower there
         "jojoba" => &[&[(0x061C9D5E, 0x2020, 0x202A)], &[(0x061C9D12, 0x2020, 0x202A)]],
@@ -121,7 +156,14 @@ pub fn darksoft_changes(game: Option<&str>, image: &[u8]) -> (Vec<Change>, Vec<S
                 out.insert(a, (old, new));
             }
             let addrs: Vec<u32> = group.iter().map(|c| c.0).collect();
-            notes.push(format!("{} halfword(s) of this revision: {}", group.len(), list(&addrs)));
+            if *group == MAKOTO_FIX {
+                notes.push(format!(
+                    "his Makoto fix (the Ken vs Makoto reset; the date reads 99.05.12): {}",
+                    list(&addrs)
+                ));
+            } else {
+                notes.push(format!("{} halfword(s) of this revision: {}", group.len(), list(&addrs)));
+            }
         }
     }
     let mut base = 0;
@@ -233,7 +275,13 @@ pub fn undo_darksoft_changes(
             let off = (a - BASE) as usize;
             off < image.len() && p16.get(off / 2) == Some(&his)
         });
-        if there {
+        if there && *group == MAKOTO_FIX {
+            // a fix of the game, not a change for his BIOS: it stays
+            notes.push(
+                "his Makoto fix kept (a fix of the game, not a change for his BIOS; the date reads 99.05.12)"
+                    .to_string(),
+            );
+        } else if there {
             for &(a, old, his) in group.iter() {
                 out.insert(a, (his, old));
             }
@@ -467,7 +515,8 @@ mod tests {
         put(&mut img, 0x0613_D9D4, &[0x20, 0x30, 0x00, 0x00, 0x20, 0x31]);
         put(&mut img, 0x0638_FC62, &[0x00, 0x0A]);
         put(&mut img, 0x067F_FFE0, b"CAP-JJM-120\0\0\0\0\0");
-        let official = img.clone();
+        let mut official = img.clone();
+        assert_eq!(makoto_state(&img), Makoto::Fits);
         let (changes, _) = darksoft_changes(Some("sfiii3"), &img);
         for &(a, _, new) in &changes {
             put(&mut img, a, &new.to_be_bytes());
@@ -482,7 +531,14 @@ mod tests {
             assert_eq!(u16::from_be_bytes([back[off], back[off + 1]]), his);
             back[off..off + 2].copy_from_slice(&old.to_be_bytes());
         }
+        // his Makoto fix is a fix of the game, not a change for his BIOS: it stays
+        assert_eq!(makoto_state(&img), Makoto::Applied);
+        assert_eq!(makoto_state(&back), Makoto::Applied);
+        for &(a, _, new) in MAKOTO_FIX {
+            put(&mut official, a, &new.to_be_bytes());
+        }
         assert_eq!(back, official);
+        assert!(notes.iter().any(|n| n.starts_with("his Makoto fix kept")));
         assert!(notes.iter().any(|n| n == "cart ID at 067FFFE0: CAP-33S-1   -> CAP-JJM-120"));
         // only the game code known: the code goes back, his number stays
         let (undo, notes) = undo_darksoft_changes("sfiii3", &img, None, Some(b"JJM"));

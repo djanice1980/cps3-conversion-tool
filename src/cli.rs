@@ -16,17 +16,19 @@ cps3table: which halfwords of a CPS-3 program are instructions, from a dump of t
   cps3table                      (no arguments) opens the window
   cps3table identify <set or plain image> [--game NAME] [--rev TEXT] [--ultrabios]
   cps3table table <set> [--game NAME] [--rev TEXT] [--out DIR] [--images] [--ultrabios] [--widescreen]
+                  [--makoto-fix]
   cps3table convert <image> --to custom|standard [--out DIR] [--name NAME]
   cps3table mame <Custom image> --table <name>-table.json --bios <key-0 BIOS> [--gfx SET] --out DIR
   cps3table from-darksoft <pack dir> --bank N --out DIR [--game NAME] [--gfx-variant S]
-  cps3table to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
+  cps3table to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--makoto-fix]
+                        [--write]
   cps3table copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
   cps3table pack-list <pack dir>
   cps3table slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
-                  [--nos DIR] [--write]
+                  [--makoto-fix N,N|all] [--nos DIR] [--write]
   cps3table to-nos <pack dir> --out DIR
-  cps3table to-mame <set> --out DIR [--format mame|mister|both] [--bios SET]
-  cps3table to-mame <pack dir> --bank N --out DIR [--format mame|mister|both] [--bios SET]
+  cps3table to-mame <set> --out DIR [--format mame|mister|both] [--bios SET] [--makoto-fix]
+  cps3table to-mame <pack dir> --bank N --out DIR [--format mame|mister|both] [--bios SET] [--makoto-fix]
   cps3table check <Standard image> <Custom image> [--list N]
   cps3table check --pack <Darksoft pack dir> --bank <0-7> [--list N]
 
@@ -53,6 +55,13 @@ table     make the instruction table of an official NO CD set. <set> is a MAME s
                            Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202 and
                            990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 990608 (2nd
                            Impact needs none)
+            --makoto-fix   put in Darksoft's fix of the Ken vs Makoto reset of 3rd Strike 990512 (the
+                           game resets when Ken's neutral throw KOs Makoto; Capcom fixed it in 990608,
+                           which also changed the balance, so tournaments play 990512): one halfword of
+                           data, 0638FC62 000A -> 000B, and two dots in the date the game shows
+                           (99.05.12). 990512 only; it stops for any other program. Darksoft's changes
+                           (--ultrabios) put it in too: his bank 5 has it. His bank 6 (\"Makoto Fix\") is
+                           Capcom's 990608
             --patches DIR  where the patch files are (default: the ones built into this program)
 convert   convert a raw program image (the bytes from 06000000 on, 8 or 16 MB) between the two forms.
             --to custom    the image is a plain (Standard SH2) program; writes <name>-custom.bin and the table
@@ -84,7 +93,7 @@ to-darksoft
             --simm1 table|darksoft    the sum byte of SIMM 1: table (default) brings its sum to the value
                                 the SIMM check expects; darksoft puts in his own byte when the program is
                                 one of his, for a file that is his byte for byte, and leaves it otherwise
-            --widescreen, --patches DIR    as for table
+            --widescreen, --makoto-fix, --patches DIR    as for table
             --gfx SET           a set to take the graphics chips from (default: the source set)
             --no-gfx            leave the bank's graphics as they are
             --gfx-variant S     as for from-darksoft
@@ -121,6 +130,8 @@ slots     make a NEW pack folder with the game of your choice in each of the eig
                                 fits, \"all\" takes the slots where one does. For a bank of the pack its
                                 Standard program is taken as it is (Darksoft's changes as the pack has
                                 them), patched and written again with a table of this tool
+            --makoto-fix N,N|all    the slots to put the Makoto fix (see table) into, in the same way; a
+                                number named must hold 3rd Strike 990512, \"all\" takes the slots that do
             --game N=NAME       the game of slot N, for a plain image (or a set with chips this tool does
                                 not name)
             --rev N=TEXT        for a set of slot N that holds several revisions: which one (a part of its
@@ -158,6 +169,7 @@ to-mame   make the widescreen game for an emulator of the board with its real ke
                                 jtcps3 core, its zip and a README.txt that says where they go on the SD
                                 card (needs the BIOS chip); both
             --mister            the same as --format both
+            --makoto-fix        put in the Makoto fix (see table); from a pack bank that has it, it is kept
             --patches DIR       where the patch files are (default: the ones built into this program)
 
 table, convert and to-darksoft also take hints, each of which may be given more than once:
@@ -369,6 +381,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                     "pack",
                     "slot",
                     "widescreen",
+                    "makoto-fix",
                     "game",
                     "rev",
                     "no-gfx",
@@ -392,6 +405,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                 pack: p.last("pack"),
                 slot: p.all("slot"),
                 widescreen: p.last("widescreen"),
+                makoto_fix: p.last("makoto-fix"),
                 game: p.all("game"),
                 rev: p.all("rev"),
                 no_gfx: p.last("no-gfx"),
@@ -415,7 +429,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
         "to-mame" => {
             let spec = Spec {
                 options: &["out", "game", "rev", "bank", "gfx-variant", "bios", "format", "patches"],
-                switches: &["mister"],
+                switches: &["mister", "makoto-fix"],
             };
             let p = parse(rest, &spec).map_err(usage)?;
             positionals(&p, &["source"]).map_err(usage)?;
@@ -437,6 +451,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                 bios: p.last("bios"),
                 format,
                 mister: p.switch("mister"),
+                makoto_fix: p.switch("makoto-fix"),
                 patches: p.last("patches"),
             };
             cmd_to_mame(&a, log).map_err(Fail::Run)
@@ -444,7 +459,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
         "table" => {
             let spec = Spec {
                 options: &["game", "rev", "out", "patches", "entry", "code", "data"],
-                switches: &["images", "ultrabios", "widescreen"],
+                switches: &["images", "ultrabios", "widescreen", "makoto-fix"],
             };
             let p = parse(rest, &spec).map_err(usage)?;
             positionals(&p, &["set"]).map_err(usage)?;
@@ -457,6 +472,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                 images: p.switch("images"),
                 ultrabios: p.switch("ultrabios"),
                 widescreen: p.switch("widescreen"),
+                makoto_fix: p.switch("makoto-fix"),
                 patches: p.last("patches"),
                 entry: p.all("entry"),
                 code: p.all("code"),
@@ -537,7 +553,16 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                     "code",
                     "data",
                 ],
-                switches: &["ultrabios", "no-ultrabios", "sums", "no-sums", "no-gfx", "write", "widescreen"],
+                switches: &[
+                    "ultrabios",
+                    "no-ultrabios",
+                    "sums",
+                    "no-sums",
+                    "no-gfx",
+                    "write",
+                    "widescreen",
+                    "makoto-fix",
+                ],
             };
             let p = parse(rest, &spec).map_err(usage)?;
             positionals(&p, &["source"]).map_err(usage)?;
@@ -558,6 +583,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                 sums: p.toggle("sums", true),
                 simm1_darksoft: simm1 == "darksoft",
                 widescreen: p.switch("widescreen"),
+                makoto_fix: p.switch("makoto-fix"),
                 patches: p.last("patches"),
                 gfx: p.last("gfx"),
                 no_gfx: p.switch("no-gfx"),

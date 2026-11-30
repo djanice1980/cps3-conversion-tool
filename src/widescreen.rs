@@ -5,7 +5,7 @@
 //! widescreen project); `--patches DIR` reads them from a folder instead.
 
 use crate::crypt::mask_table;
-use crate::kit::{Change, show_changes};
+use crate::kit::{Change, MAKOTO_FIX, Makoto, makoto_state, show_changes};
 use crate::sh2map::BASE;
 use crate::table::{GAMES, Key, Log, be16, bytes_of, game, read_file, read_set, sha256_hex};
 use std::path::Path;
@@ -61,7 +61,7 @@ const WIDESCREEN: [(&str, &str, &str); 10] = [
     ),
     (
         "bank6-sfiii-makoto-fix",
-        "Street Fighter III 3rd Strike 990608 (and Makoto Fix)",
+        "Street Fighter III 3rd Strike 990608",
         include_str!("../patches/bank6-sfiii-makoto-fix.json"),
     ),
     ("bank7-sfiii-4rd-strike", "Street Fighter III 4rd Strike", include_str!("../patches/bank7-sfiii-4rd-strike.json")),
@@ -323,11 +323,43 @@ pub fn with_changes(stored: Vec<u8>, key: Key, changes: &[Change]) -> Result<Vec
     Ok(bytes_of(&s16))
 }
 
+/// `stored` with Darksoft's Makoto fix put in when `want` (it must fit), and a line that says what was found.
+pub fn makoto(stored: Vec<u8>, key: Key, want: bool, log: Log) -> Result<Vec<u8>, String> {
+    let state = makoto_state(&as_plain(&stored, key));
+    if want {
+        return match state {
+            Makoto::No => Err("--makoto-fix: Darksoft's Makoto fix is for 3rd Strike 990512, and this program is not \
+                               that one; nothing written"
+                .to_string()),
+            Makoto::Applied => {
+                log("Makoto fix: in this program already");
+                Ok(stored)
+            }
+            Makoto::Fits => {
+                log(
+                    "Makoto fix: put in (Darksoft's: 0638FC62 000A -> 000B, and the date the game shows reads 99.05.12)",
+                );
+                with_changes(stored, key, MAKOTO_FIX)
+            }
+        };
+    }
+    match state {
+        Makoto::Fits => {
+            log("Makoto fix: Darksoft's fix of the Ken vs Makoto reset fits this program (--makoto-fix puts it in)")
+        }
+        Makoto::Applied => log("Makoto fix: Darksoft's fix of the Ken vs Makoto reset is in this program"),
+        Makoto::No => {}
+    }
+    Ok(stored)
+}
+
 /// Print what the program is and which widescreen patch fits it. Returns (stored with Darksoft's changes when
 /// asked for, the patch that fits or None).
 ///
 /// ultrabios: Some(true) makes Darksoft's changes; Some(false) says they are not made; None says nothing.
 /// patches: a folder with the patch files; None for the ones built in. official: look the program up by checksum.
+/// makoto_fix: put in Darksoft's Makoto fix (it must fit).
+#[allow(clippy::too_many_arguments)]
 pub fn identify(
     game: Option<&str>,
     stored: Vec<u8>,
@@ -335,6 +367,7 @@ pub fn identify(
     ultrabios: Option<bool>,
     patches: Option<&str>,
     official: bool,
+    makoto_fix: bool,
     log: Log,
 ) -> Result<(Vec<u8>, Option<Patch>), String> {
     let mut stored = stored;
@@ -358,6 +391,7 @@ pub fn identify(
         Some(false) => log("Darksoft's changes for his BIOS: not made (--no-ultrabios)"),
         None => {}
     }
+    let stored = makoto(stored, key, makoto_fix, log)?;
     if key == Key::Zero || game == Some("sfiii2") {
         log(&format!(
             "widescreen patch: none; {} has a wide screen setting of its own",
@@ -428,6 +462,9 @@ pub struct IdentifyArgs {
 pub struct Identified {
     /// The widescreen patch that fits the program, when one does.
     pub patch: Option<String>,
+    /// Whether Darksoft's Makoto fix fits the program or is in it (as the program is once Darksoft's changes
+    /// are made, when they are asked for).
+    pub makoto: Option<Makoto>,
 }
 
 /// Say what a set (or a plain program image) is, and write nothing.
@@ -450,8 +487,9 @@ pub fn cmd_identify(a: &IdentifyArgs, log: Log) -> Result<Identified, String> {
             None => String::new(),
         };
         log(&format!("{}: taken as a plain (Standard SH2) program{of}", a.source));
-        let (_, patch) = identify(given_game, stored, Key::Plain, a.ultrabios, patches, false, log)?;
-        return Ok(Identified { patch: patch.map(|p| p.name.to_string()) });
+        let (stored, patch) = identify(given_game, stored, Key::Plain, a.ultrabios, patches, false, false, log)?;
+        let makoto = Some(makoto_state(&stored));
+        return Ok(Identified { patch: patch.map(|p| p.name.to_string()), makoto });
     }
     let (pre, stored) = read_set(&a.source, a.rev.as_deref(), log)?;
     let name = given_game.map(str::to_string).unwrap_or_else(|| pre.clone());
@@ -475,8 +513,9 @@ pub fn cmd_identify(a: &IdentifyArgs, log: Log) -> Result<Identified, String> {
             Some((k1, k2)) => format!("stored XORed whole with the key {k1:08X} {k2:08X}"),
         }
     ));
-    let (_, patch) = identify(Some(&name), stored, key, a.ultrabios, patches, true, log)?;
-    Ok(Identified { patch: patch.map(|p| p.name.to_string()) })
+    let (stored, patch) = identify(Some(&name), stored, key, a.ultrabios, patches, true, false, log)?;
+    let makoto = Some(makoto_state(&as_plain(&stored, key)));
+    Ok(Identified { patch: patch.map(|p| p.name.to_string()), makoto })
 }
 
 #[cfg(test)]

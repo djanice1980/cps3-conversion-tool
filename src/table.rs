@@ -711,6 +711,8 @@ pub struct TableArgs {
     pub ultrabios: bool,
     /// Apply this project's widescreen patch first, when one fits the program.
     pub widescreen: bool,
+    /// Put in Darksoft's fix of the Ken vs Makoto reset (3rd Strike 990512 only).
+    pub makoto_fix: bool,
     /// A folder with the patch files; None: the ones built in.
     pub patches: Option<String>,
     pub entry: Vec<String>,
@@ -744,7 +746,7 @@ pub fn cmd_table(a: &TableArgs, log: Log) -> Result<(), String> {
     };
     let dump = if key == Key::Zero { Some(stored.clone()) } else { None };
     let ultrabios = if a.ultrabios { Some(true) } else { None };
-    let (stored, patch) = identify(Some(&name), stored, key, ultrabios, a.patches.as_deref(), true, log)?;
+    let (stored, patch) = identify(Some(&name), stored, key, ultrabios, a.patches.as_deref(), true, a.makoto_fix, log)?;
     let (stored, key, marks) = widescreen(stored, key, patch, a.widescreen, log)?;
     let hints = parse_hints(&a.entry, &a.code, &a.data)?;
     let an = analyze_image(

@@ -284,6 +284,15 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
     x tomame-jojoba-format-both to-mame "$SETS/jojoba.zip" --format both --out @OUT@
     x error-tomame-mister-and-format to-mame "$SETS/sfiii3nr1.zip" --mister --format mame --out @OUT@
     x error-tomame-bank-on-set to-mame "$SETS/sfiii3nr1.zip" --bank 3 --out @OUT@
+    # the Makoto fix (Darksoft's fix of the Ken vs Makoto reset; 3rd Strike 990512 only)
+    x tomame-sfiii3nr1-makoto to-mame "$SETS/sfiii3nr1.zip" --makoto-fix --format both --out @OUT@
+    x error-tomame-sfiii3-makoto to-mame "$SETS/sfiii3.zip" --makoto-fix --bios "$SETS/sfiii3nr1.zip" --out @OUT@
+    x table-sfiii3nr1-makoto-widescreen table "$SETS/sfiii3nr1.zip" --makoto-fix --widescreen --images --out @OUT@
+    x slots-dryrun-makoto-set slots --out @OUT@ --slot 6="$SETS/sfiii3nr1.zip" --widescreen 6 --makoto-fix 6 \
+        --no-ultrabios
+    x slots-dryrun-makoto-ultrabios slots --out @OUT@ --slot 6="$SETS/sfiii3nr1.zip" --widescreen 6 --makoto-fix 6
+    x error-slots-makoto-no-slot slots --out @OUT@ --slot 4="$SETS/sfiii3nr1.zip" --makoto-fix 3
+    x error-slots-makoto-990608 slots --out @OUT@ --slot 4="$SETS/sfiii3.zip" --makoto-fix 4
     x error-check-size check "$HERE/LICENSE" "$HERE/LICENSE"
     if [ $HAVE_PACK = 1 ]; then
         x tomame-pack-bank5-both to-mame "$PACK" --bank 5 --format both --bios "$SETS/sfiii3nr1.zip" --out @OUT@
@@ -296,6 +305,10 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
         x error-tomame-pack-no-bank to-mame "$PACK" --out @OUT@
         x error-tomame-pack-game to-mame "$PACK" --bank 5 --game sfiii3 --out @OUT@
         x error-tomame-pack-mister-no-bios to-mame "$PACK" --bank 5 --format mister --out @OUT@
+        x error-tomame-pack-bank6-makoto to-mame "$PACK" --bank 6 --makoto-fix --bios "$SETS/sfiii3nr1.zip" --out @OUT@
+        x slots-dryrun-makoto-all slots --out @OUT@ --pack "$PACK" --slot 3="$SETS/sfiii3nr1.zip" --makoto-fix all \
+            --no-ultrabios
+        x error-slots-makoto-bank6 slots --out @OUT@ --pack "$PACK" --makoto-fix 6
         x error-check-pack-file check "$PACK/SIMM 1-2/Standard SH2/SIMM1_Jumper_U9_StandardSH2.bin" \
             "$PACK/SIMM 1-2/Custom SH2/SIMM1_Jumper_U9_CustomSH2.bin"
     fi
@@ -366,6 +379,10 @@ pack_steps() {          # <step function>: the steps, in order. $copy and $src a
         --simm1 darksoft --write
     $step todarksoft-simm1-darksoft-sfiii2n-bank2 to-darksoft "$SETS/sfiii2n.zip" --pack "$copy" --bank 2 \
         --simm1 darksoft --write
+    # the Makoto fix without Darksoft's changes (they put it in themselves), and where it does not fit
+    $step todarksoft-makoto-noultrabios-sfiii3nr1-bank5 to-darksoft "$SETS/sfiii3nr1.zip" --pack "$copy" --bank 5 \
+        --no-ultrabios --makoto-fix --widescreen --no-gfx --write
+    $step error-todarksoft-makoto-sfiii3 to-darksoft "$SETS/sfiii3.zip" --pack "$copy" --bank 6 --makoto-fix --write
     # copy-bank between the two copies: the stock bank back into the changed copy, a changed bank into the other
     $step copybank-dryrun-bank6 copy-bank "$src" --pack "$copy" --bank 6
     $step copybank-write-bank6 copy-bank "$src" --pack "$copy" --bank 6 --write

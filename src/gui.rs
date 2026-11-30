@@ -5,6 +5,7 @@
 //! `cmd_to_darksoft`, `cmd_copy_bank`, `cps3table::widescreen::cmd_identify`, `cps3table::tomame::cmd_to_mame`,
 //! `cps3table::mame::cmd_mame`, `cps3table::slots::cmd_slots`, `cmd_to_nos`, `cmd_pack_list`). The work runs on a background thread and its report lines arrive over a channel.
 
+use cps3table::kit::Makoto;
 use cps3table::mame::{MameArgs, cmd_mame};
 use cps3table::pack::{
     CopyBankArgs, FromDarksoftArgs, ToDarksoftArgs, cmd_copy_bank, cmd_from_darksoft, cmd_to_darksoft,
@@ -38,7 +39,9 @@ changes for his BIOS and the sum bytes unless you untick them (see EDIT A PACK I
 the widescreen patch into that slot, and can be ticked only where a patch fits; on a slot left \"as the pack has it\" \
 it patches the pack's own bank of that slot. For a bank of the pack its Standard program is taken as it is \
 (Darksoft's changes as the pack has them), patched and written again with a table of this tool. A pack with two \
-files of one graphics SIMM (2021-04-02) gets every game's graphics in both. A game works in any slot because each \
+files of one graphics SIMM (2021-04-02) gets every game's graphics in both. \"Makoto fix\" puts in Darksoft's fix of \
+the Ken vs Makoto reset of 3rd Strike 990512 (see 3RD STRIKE AND THE MAKOTO FIX below), and can be ticked only where \
+it fits and is not in already. A game works in any slot because each \
 slot is a full bank of the same address space. \"Show the plan\" writes nothing; \"Make the pack\" makes the new \
 folder, which must be new or empty: nothing is ever overwritten. The sets, the patches and the pack's files are all \
 checked before the new folder is made; if an error stops the run after that, the report says the folder is \
@@ -58,10 +61,20 @@ Darksoft's changes are not made here, and from a pack they are taken out again: 
 no-CD flag in RAM that only it fills, and his banks all carry the cart ID CAP-33S-1, while the official BIOS of an \
 emulator checks the game code in the cart ID at boot (\"There is not enough memory installed on the PCB\" when it \
 differs). So the region is read from the BIOS again, the cart ID gets the game's own code back, and his sum bytes go \
-back to 00. From his 3rd Strike banks this gives exactly the files a MAME set gives (his Makoto Fix bank keeps his \
-graphics fix). A pack has no official BIOS: the MiSTer files need one from a MAME set of yours, and so does New \
+back to 00. His Makoto fix in bank 5 stays: it fixes the game and has nothing to do with his BIOS. From his 3rd Strike \
+banks this gives exactly the files a MAME set gives (with \"Put in Darksoft's Makoto fix\" ticked for 990512; bank 6 keeps \
+its own graphics). A pack has no official BIOS: the MiSTer files need one from a MAME set of yours, and so does New \
 Generation from a pack, because its game code is read from that chip. For MAME alone, MAME can take the BIOS chip \
 from your own set of the game (give both folders in -rompath).
+
+3RD STRIKE AND THE MAKOTO FIX
+
+In 3rd Strike 990512 the game resets when Ken's neutral throw KOs Makoto. Capcom fixed it in 990608, which also \
+changed the game's balance, so tournaments play 990512 with Darksoft's fix: one halfword of data (0638FC62: 000A \
+becomes 000B) and two dots in the date the game shows, which then reads 99.05.12. Bank 5 of his UltraSIMM packs is \
+990512 with that fix: the tournament version. Bank 6, which he calls \"Makoto Fix\", is Capcom's 990608. His changes \
+for his BIOS put the fix into a 990512 set written into a pack; where they are not made (MAME / MiSTer, or with them \
+unticked) the box \"Put in Darksoft's Makoto fix\" does it. It fits 990512 only.
 
 CPS3-NOS
 
@@ -265,9 +278,14 @@ struct Recognition {
     lines: Vec<String>,
     /// A widescreen patch fits the program.
     fits: bool,
+    /// Whether Darksoft's Makoto fix fits the program or is in it.
+    makoto: Option<Makoto>,
     /// The answer that is on its way.
-    rx: Option<mpsc::Receiver<(IdentifyArgs, Vec<String>, bool)>>,
+    rx: Option<mpsc::Receiver<RecAnswer>>,
 }
+
+/// (what was asked, the lines to show, a widescreen patch fits, the Makoto fix)
+type RecAnswer = (IdentifyArgs, Vec<String>, bool, Option<Makoto>);
 
 /// What to ask `identify` for the fields of a tab; None without a source that is there.
 fn question(source: &str, rev: &str, game: usize, ultrabios: Option<bool>) -> Option<IdentifyArgs> {
@@ -278,8 +296,12 @@ fn question(source: &str, rev: &str, game: usize, ultrabios: Option<bool>) -> Op
     Some(IdentifyArgs { source: source.to_string(), game: game_name(game), rev: given(rev), ultrabios, patches: None })
 }
 
-/// The lines of `identify` to show next to the source, and whether a widescreen patch fits.
-fn recognition_lines(source: &str, lines: &[String], result: Result<Identified, String>) -> (Vec<String>, bool) {
+/// The lines of `identify` to show next to the source, whether a widescreen patch fits, and the Makoto fix.
+fn recognition_lines(
+    source: &str,
+    lines: &[String],
+    result: Result<Identified, String>,
+) -> (Vec<String>, bool, Option<Makoto>) {
     let mut shown = Vec::new();
     let mut patch_lines = false;
     let plain = format!("{source}: taken as a plain (Standard SH2) program");
@@ -290,6 +312,9 @@ fn recognition_lines(source: &str, lines: &[String], result: Result<Identified, 
         } else if line.starts_with("widescreen patch: ") {
             shown.push(line.clone());
             patch_lines = true;
+        } else if line.starts_with("Makoto fix: ") {
+            shown.push(line.clone());
+            patch_lines = false;
         } else if patch_lines && line.starts_with("  ") {
             shown.push(line.clone()); // "  patches there are for: ..."
         } else if line.starts_with(&plain) {
@@ -300,10 +325,10 @@ fn recognition_lines(source: &str, lines: &[String], result: Result<Identified, 
         }
     }
     match result {
-        Ok(found) => (shown, found.patch.is_some()),
+        Ok(found) => (shown, found.patch.is_some(), found.makoto),
         Err(e) => {
             shown.push(e);
-            (shown, false)
+            (shown, false, None)
         }
     }
 }
@@ -320,11 +345,12 @@ impl Recognition {
         }
         if let Some(rx) = &self.rx {
             match rx.try_recv() {
-                Ok((asked, lines, fits)) => {
+                Ok((asked, lines, fits, makoto)) => {
                     self.rx = None;
                     self.answered = Some(asked);
                     self.lines = lines;
                     self.fits = fits;
+                    self.makoto = makoto;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -332,6 +358,7 @@ impl Recognition {
                     self.answered = self.wanted.clone();
                     self.lines = vec!["the program could not be looked at".to_string()];
                     self.fits = false;
+                    self.makoto = None;
                 }
             }
         }
@@ -354,8 +381,8 @@ impl Recognition {
                         Ok(r) => r,
                         Err(p) => Err(format!("internal error: {}", panic_text(p))),
                     };
-                    let (shown, fits) = recognition_lines(&args.source, &lines, result);
-                    let _ = tx.send((args, shown, fits));
+                    let (shown, fits, makoto) = recognition_lines(&args.source, &lines, result);
+                    let _ = tx.send((args, shown, fits, makoto));
                     ctx.request_repaint();
                 });
             }
@@ -380,6 +407,17 @@ impl Recognition {
         );
     }
 
+    /// The box "Put in Darksoft's Makoto fix", which can be ticked only when the fix fits the loaded program.
+    fn show_makoto(&self, ui: &mut egui::Ui, tick: &mut bool) {
+        let fits = self.current() && self.makoto == Some(Makoto::Fits);
+        if self.wanted.is_none() || (self.current() && !fits) {
+            *tick = false;
+        }
+        ui.add_enabled(fits, egui::Checkbox::new(tick, MAKOTO_BOX)).on_hover_text(MAKOTO_HOVER).on_disabled_hover_text(
+            "Only for 3rd Strike 990512 without the fix; the lines above say whether it fits or is in already.",
+        );
+    }
+
     /// The lines that say what the program is and whether a widescreen patch fits it.
     fn show_lines(&self, ui: &mut egui::Ui, source: &str) {
         if self.wanted.is_none() {
@@ -401,6 +439,12 @@ impl Recognition {
     }
 }
 
+/// The Makoto fix box: its words, and what it does.
+const MAKOTO_BOX: &str = "Put in Darksoft's Makoto fix (the Ken vs Makoto reset of 3rd Strike 990512)";
+const MAKOTO_HOVER: &str = "In 3rd Strike 990512 the game resets when Ken's neutral throw KOs Makoto. Capcom fixed it in \
+    990608, which also changed the balance, so tournaments play 990512 with Darksoft's fix: one halfword of data, \
+    and the date the game shows reads 99.05.12. His changes for his BIOS put it in too (his bank 5 has it).";
+
 /// What `pack-list` says about the pack of the Slots tab: asked again, on a thread of its own, whenever the
 /// folder changes.
 #[derive(Default)]
@@ -411,8 +455,9 @@ struct PackInfo {
     changed: Option<Instant>,
     /// The folder the banks below are of.
     answered: Option<String>,
-    /// Per bank: what it holds, and whether a widescreen patch fits it. Empty when the pack could not be read.
-    banks: Vec<(String, bool)>,
+    /// Per bank: what it holds, whether a widescreen patch fits it, and the Makoto fix. Empty when the pack could
+    /// not be read.
+    banks: Vec<(String, bool, Makoto)>,
     /// Why the pack could not be read.
     error: Option<String>,
     /// The answer that is on its way.
@@ -420,7 +465,7 @@ struct PackInfo {
 }
 
 /// (the folder, its banks or why they could not be read)
-type PackAnswer = (String, Result<Vec<(String, bool)>, String>);
+type PackAnswer = (String, Result<Vec<(String, bool, Makoto)>, String>);
 
 impl PackInfo {
     /// Call on every frame with the folder the field holds. Starts `pack-list` when it has changed and stood for
@@ -552,6 +597,8 @@ struct App {
     set_rec: Recognition,
     /// Apply the widescreen patch: off until the user ticks it, and off again whenever the source changes.
     set_widescreen: bool,
+    /// Put in the Makoto fix: as the widescreen box.
+    set_makoto: bool,
     set_rev: String,
     /// 0: from the chip names; k: GAMES[k - 1]
     set_game: usize,
@@ -584,6 +631,8 @@ struct App {
     td_rec: Recognition,
     /// Apply the widescreen patch: off until the user ticks it, and off again whenever the source changes.
     td_widescreen: bool,
+    /// Put in the Makoto fix: as the widescreen box.
+    td_makoto: bool,
     /// SIMM 1's sum byte: false as the SIMM check expects, true Darksoft's own byte.
     td_simm1_darksoft: bool,
     td_pack: String,
@@ -634,6 +683,8 @@ struct App {
     tm_bios: String,
     tm_out: String,
     tm_format: Format,
+    /// Put in the Makoto fix (a set, or a bank of a pack it fits).
+    tm_makoto: bool,
     // MAME / MiSTer: the test folder for MAME's key-0 machine
     km_image: String,
     km_table: String,
@@ -648,6 +699,8 @@ struct App {
     sl_add: String,
     sl_slots: [SlotChoice; 8],
     sl_wide: [bool; 8],
+    /// Put in the Makoto fix, per slot.
+    sl_makoto: [bool; 8],
     /// Darksoft's changes for his BIOS: on when the program starts.
     sl_ultrabios: bool,
     /// The sum bytes for the test menu's SIMM check: on when the program starts.
@@ -926,6 +979,7 @@ impl App {
         let busy = self.running();
         if self.set_rec.update(want, busy, ctx) {
             self.set_widescreen = false;
+            self.set_makoto = false;
         }
         ui.heading("Instruction table from a MAME set");
         who(
@@ -950,6 +1004,7 @@ impl App {
             ui.end_row();
         });
         self.set_rec.show(ui, &self.set_path, &mut self.set_widescreen);
+        self.set_rec.show_makoto(ui, &mut self.set_makoto);
         ui.add_space(4.0);
         egui::Grid::new("set").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Revision");
@@ -993,6 +1048,7 @@ impl App {
                 images: self.set_images,
                 ultrabios: self.set_ultrabios,
                 widescreen: self.set_widescreen,
+                makoto_fix: self.set_makoto,
                 patches: None,
                 entry: Vec::new(),
                 code: Vec::new(),
@@ -1200,6 +1256,7 @@ impl App {
         let busy = self.running();
         if self.td_rec.update(want, busy, ctx) {
             self.td_widescreen = false;
+            self.td_makoto = false;
         }
         who(
             ui,
@@ -1235,6 +1292,7 @@ impl App {
             ui.end_row();
         });
         self.td_rec.show(ui, &self.td_source, &mut self.td_widescreen);
+        self.td_rec.show_makoto(ui, &mut self.td_makoto);
         ui.add_space(4.0);
         egui::Grid::new("td").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Pack folder (a copy)");
@@ -1334,6 +1392,7 @@ impl App {
                 sums: self.td_sums,
                 simm1_darksoft: self.td_simm1_darksoft,
                 widescreen: self.td_widescreen,
+                makoto_fix: self.td_makoto,
                 patches: None,
                 gfx: given(&self.td_gfx),
                 no_gfx: self.td_no_gfx,
@@ -1464,7 +1523,6 @@ impl App {
         given(&self.sl_pack).filter(|p| Path::new(p).is_dir())
     }
 
-    /// Whether a widescreen patch fits what a slot is to get.
     /// Whether a widescreen patch fits what slot `n` is to get: "as the pack has it" is the pack's own bank `n`
     /// (nothing without a pack).
     fn slot_fits(&self, n: usize, choice: &SlotChoice) -> bool {
@@ -1476,15 +1534,32 @@ impl App {
         }
     }
 
+    /// Whether the Makoto fix fits what slot `n` is to get (a set as it is once Darksoft's changes are made, when
+    /// they are ticked: they put the fix in themselves).
+    fn slot_makoto_fits(&self, n: usize, choice: &SlotChoice) -> bool {
+        let bank = |k: usize| self.sl_info.current() && self.sl_info.banks.get(k).is_some_and(|b| b.2 == Makoto::Fits);
+        match choice {
+            SlotChoice::Keep => self.slots_pack().is_some() && bank(n),
+            SlotChoice::Bank(k) => bank(*k),
+            SlotChoice::Set(path) => {
+                self.sl_sets.iter().any(|s| s.path == *path && s.rec.current() && s.rec.makoto == Some(Makoto::Fits))
+            }
+        }
+    }
+
     /// The arguments of `slots` for what the tab holds.
     fn slots_args(&self, write: bool) -> SlotsArgs {
         let mut slot = Vec::new();
         let mut wide = Vec::new();
+        let mut fix = Vec::new();
         let mut rev = Vec::new();
         for (n, choice) in self.sl_slots.iter().enumerate() {
-            // "as the pack has it" with widescreen: --widescreen N alone, which patches the pack's own bank N
+            // "as the pack has it" with widescreen or the Makoto fix: --widescreen N or --makoto-fix N alone, which
+            // changes the pack's own bank N
             match choice {
-                SlotChoice::Keep if !self.sl_wide[n] || given(&self.sl_pack).is_none() => continue,
+                SlotChoice::Keep if !(self.sl_wide[n] || self.sl_makoto[n]) || given(&self.sl_pack).is_none() => {
+                    continue;
+                }
                 SlotChoice::Keep => {}
                 SlotChoice::Bank(k) => slot.push(format!("{n}=bank:{k}")),
                 SlotChoice::Set(path) => {
@@ -1498,6 +1573,9 @@ impl App {
             if self.sl_wide[n] {
                 wide.push(n.to_string());
             }
+            if self.sl_makoto[n] {
+                fix.push(n.to_string());
+            }
         }
         SlotsArgs {
             out: self.sl_out.trim().to_string(),
@@ -1505,6 +1583,7 @@ impl App {
             slot,
             rev,
             widescreen: if wide.is_empty() { None } else { Some(wide.join(",")) },
+            makoto_fix: if fix.is_empty() { None } else { Some(fix.join(",")) },
             ultrabios: self.sl_ultrabios,
             sums: self.sl_sums,
             nos: if self.sl_nos_on { given(&self.sl_nos) } else { None },
@@ -1557,6 +1636,15 @@ impl App {
                 };
                 if !waiting {
                     self.sl_wide[n] = false;
+                }
+            }
+            if self.sl_makoto[n] && !self.slot_makoto_fits(n, &self.sl_slots[n]) {
+                let waiting = match &self.sl_slots[n] {
+                    SlotChoice::Keep | SlotChoice::Bank(_) => pack.is_some() && !self.sl_info.current(),
+                    SlotChoice::Set(path) => self.sl_sets.iter().any(|s| s.path == *path && !s.rec.current()),
+                };
+                if !waiting {
+                    self.sl_makoto[n] = false;
                 }
             }
         }
@@ -1648,7 +1736,7 @@ impl App {
             vec![(SlotChoice::Keep, if pack.is_some() { "as the pack has it" } else { "empty" }.to_string())];
         if self.sl_info.current() {
             // the line of pack-list
-            for (k, (text, fits)) in self.sl_info.banks.iter().enumerate() {
+            for (k, (text, fits, _)) in self.sl_info.banks.iter().enumerate() {
                 let fits = if *fits { "; a widescreen patch fits" } else { "" };
                 entries.push((SlotChoice::Bank(k), format!("bank {k}: {text}{fits}")));
             }
@@ -1657,7 +1745,8 @@ impl App {
             entries.push((SlotChoice::Set(set.path.clone()), format!("{}: {}", set.name(), set.what())));
         }
         let fits: Vec<bool> = (0..8).map(|n| self.slot_fits(n, &self.sl_slots[n])).collect();
-        egui::Grid::new("sl_slots").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+        let fix_fits: Vec<bool> = (0..8).map(|n| self.slot_makoto_fits(n, &self.sl_slots[n])).collect();
+        egui::Grid::new("sl_slots").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
             for n in 0..8 {
                 ui.label(format!("Slot {n}"));
                 let shown = entries
@@ -1668,16 +1757,26 @@ impl App {
                 egui::ComboBox::from_id_salt(("sl_slot", n))
                     .width(FIELD + 110.0)
                     .height(420.0)
-                    .selected_text(shown)
+                    // A long bank name must not widen the box: that pushes the two columns of boxes off the window.
+                    .truncate()
+                    .selected_text(shown.clone())
                     .show_ui(ui, |ui| {
                         for (choice, text) in &entries {
                             ui.selectable_value(&mut self.sl_slots[n], choice.clone(), text);
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text(shown);
                 ui.add_enabled(fits[n], egui::Checkbox::new(&mut self.sl_wide[n], "widescreen")).on_disabled_hover_text(
                     "Only when a widescreen patch fits what this slot gets: a bank of the pack that the list says a \
                      patch fits (for \"as the pack has it\", the pack's own bank of this slot), or a set a patch fits.",
                 );
+                ui.add_enabled(fix_fits[n], egui::Checkbox::new(&mut self.sl_makoto[n], "Makoto fix"))
+                    .on_hover_text(MAKOTO_HOVER)
+                    .on_disabled_hover_text(
+                        "Only for 3rd Strike 990512 without the fix. Darksoft's bank 5 has it, and his changes for his \
+                         BIOS put it into a 990512 set of yours.",
+                    );
                 ui.end_row();
             }
         });
@@ -1826,7 +1925,7 @@ impl App {
                 ui.label("Bank");
                 let banks = if self.tm_info.current() { self.tm_info.banks.clone() } else { Vec::new() };
                 let shown = |k: usize| match banks.get(k) {
-                    Some((text, fits)) => {
+                    Some((text, fits, _)) => {
                         format!("{k}: {text}{}", if *fits { "; a widescreen patch fits" } else { "" })
                     }
                     None => k.to_string(),
@@ -1962,6 +2061,21 @@ impl App {
         } else {
             ui.weak("Darksoft's changes are not made here: the region is read from the BIOS, as in the official game.");
         }
+        // the Makoto fix: where it fits what the game is taken from (a bank that has it keeps it)
+        let tm_fits = if self.tm_from_pack {
+            self.tm_info.current() && self.tm_info.banks.get(self.tm_bank).is_some_and(|b| b.2 == Makoto::Fits)
+        } else {
+            self.tm_rec.current() && self.tm_rec.makoto == Some(Makoto::Fits)
+        };
+        if !tm_fits {
+            self.tm_makoto = false;
+        }
+        ui.add_enabled(tm_fits, egui::Checkbox::new(&mut self.tm_makoto, MAKOTO_BOX))
+            .on_hover_text(MAKOTO_HOVER)
+            .on_disabled_hover_text(
+                "Only for 3rd Strike 990512 without the fix. A bank of a Darksoft pack that has it (his bank 5) keeps \
+                 it: only his changes for his BIOS are taken out.",
+            );
         ui.add_space(6.0);
         let needs_bios = self.tm_from_pack && self.tm_format != Format::Mame && self.tm_bios.trim().is_empty();
         let source = if self.tm_from_pack { &self.tm_pack } else { &self.tm_source };
@@ -1983,6 +2097,7 @@ impl App {
                     gfx_variant: if self.tm_variant == 0 { None } else { variant },
                     bios: given(&self.tm_bios),
                     format: Some(self.tm_format.arg().to_string()),
+                    makoto_fix: self.tm_makoto,
                     ..Default::default()
                 }
             } else {
@@ -1993,6 +2108,7 @@ impl App {
                     rev: given(&self.tm_rev),
                     bios: given(&self.tm_bios),
                     format: Some(self.tm_format.arg().to_string()),
+                    makoto_fix: self.tm_makoto,
                     ..Default::default()
                 }
             });
@@ -2203,6 +2319,8 @@ mod tests {
         assert!(!app.td_write && !app.cb_write);
         // the widescreen patch is not applied, and SIMM 1's sum byte is the one the SIMM check expects
         assert!(!app.set_widescreen && !app.td_widescreen && !app.td_simm1_darksoft);
+        // nor is the Makoto fix put in
+        assert!(!app.set_makoto && !app.td_makoto && !app.tm_makoto && !app.sl_makoto.iter().any(|&m| m));
         // Darksoft's changes and the sum bytes are on, as on the command line; not so in the first tab
         assert!(app.td_ultrabios && app.td_sums && !app.set_ultrabios);
         assert!(app.sl_ultrabios && app.sl_sums && !app.sl_nos_on);
@@ -2254,6 +2372,13 @@ mod tests {
         // nothing fits while nothing is known about the pack or the set
         assert!(!app.slot_fits(2, &SlotChoice::Keep) && !app.slot_fits(1, &SlotChoice::Bank(5)));
         assert!(!app.slot_fits(3, &SlotChoice::Set("/sets/jojo.zip".to_string())));
+        assert!(!app.slot_makoto_fits(2, &SlotChoice::Keep));
+        // the Makoto fix: --makoto-fix, and "as the pack has it" with it is the pack's own bank
+        app.sl_makoto[6] = true;
+        app.sl_makoto[3] = true;
+        let a = app.slots_args(false);
+        assert_eq!(a.makoto_fix.as_deref(), Some("3,6"));
+        assert_eq!(a.slot, vec!["1=bank:5".to_string(), "3=/sets/jojo.zip".to_string()]);
     }
 
     #[test]
@@ -2265,19 +2390,22 @@ mod tests {
             "recognized: Street Fighter III 3rd Strike 990512, the official program (checksum)",
             "Darksoft's changes for his BIOS: 9 halfwords",
             "  2 literal(s) 0001FECB -> 0207F000 (region from the RAM byte the BIOS menu sets) at 06005160, 060053B8",
+            "  his Makoto fix (the Ken vs Makoto reset; the date reads 99.05.12): 0613D9D4, 0613D9D8, 0638FC62",
+            "Makoto fix: Darksoft's fix of the Ken vs Makoto reset is in this program",
             "widescreen patch: bank5-sfiii-3rd-strike fits this program (made for Street Fighter III 3rd Strike 990512: 39 places, 8202 bytes)",
         ]);
-        let found = Identified { patch: Some("bank5-sfiii-3rd-strike".to_string()) };
-        let (shown, fits) = recognition_lines("/sets/sfiii3nr1.zip", &lines, Ok(found));
+        let found = Identified { patch: Some("bank5-sfiii-3rd-strike".to_string()), makoto: Some(Makoto::Applied) };
+        let (shown, fits, makoto) = recognition_lines("/sets/sfiii3nr1.zip", &lines, Ok(found));
         assert!(fits);
-        assert_eq!(shown, vec![lines[2].clone(), lines[5].clone()]);
+        assert_eq!(makoto, Some(Makoto::Applied));
+        assert_eq!(shown, vec![lines[2].clone(), lines[6].clone(), lines[7].clone()]);
         // none fits: the line that says why, and the list of the patches there are
         let lines = l(&[
             "recognized: JoJo's Venture 990128, the official program (checksum)",
             "widescreen patch: none fits this program (the nearest, bank4-jojos-bizarre-adventure, fits at 9 of its 38 places: another revision)",
             "  patches there are for: Street Fighter III New Generation 970204; Red Earth / Warzard 961121",
         ]);
-        let (shown, fits) = recognition_lines("jojo.zip", &lines, Ok(Identified::default()));
+        let (shown, fits, _) = recognition_lines("jojo.zip", &lines, Ok(Identified::default()));
         assert!(!fits);
         assert_eq!(shown, lines);
         // a plain image is not looked up by checksum: its first line, without the path
@@ -2285,13 +2413,14 @@ mod tests {
             "/x/bank5.bin: taken as a plain (Standard SH2) program of Street Fighter III 3rd Strike",
             "widescreen patch: bank5-sfiii-3rd-strike is already in this program (made for Street Fighter III 3rd Strike 990512)",
         ]);
-        let (shown, fits) = recognition_lines("/x/bank5.bin", &lines, Ok(Identified::default()));
+        let (shown, fits, _) = recognition_lines("/x/bank5.bin", &lines, Ok(Identified::default()));
         assert!(!fits);
         assert_eq!(shown[0], "taken as a plain (Standard SH2) program of Street Fighter III 3rd Strike");
         assert_eq!(shown[1], lines[1]);
         // an error is shown as it is
-        let (shown, fits) = recognition_lines("x.zip", &[], Err("x.zip: not a folder and not a .zip".to_string()));
-        assert_eq!((shown, fits), (l(&["x.zip: not a folder and not a .zip"]), false));
+        let (shown, fits, makoto) =
+            recognition_lines("x.zip", &[], Err("x.zip: not a folder and not a .zip".to_string()));
+        assert_eq!((shown, fits, makoto), (l(&["x.zip: not a folder and not a .zip"]), false, None));
         // no source, or one that is not there: nothing to ask
         assert_eq!(question("  ", "", 0, None), None);
         assert_eq!(question("/no/such/set.zip", "", 0, None), None);

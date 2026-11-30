@@ -4,7 +4,7 @@
 //! `slots` makes a NEW pack folder and never writes into the pack it starts from. Each slot is then filled by the
 //! code of `copy-bank` (a bank of the pack) or of `to-darksoft` (a set or plain image of yours).
 
-use crate::kit::{SUM_BYTE, darksoft_changes};
+use crate::kit::{Makoto, SUM_BYTE, darksoft_changes, makoto_state};
 use crate::pack::{
     CopyBankArgs, NBANK, ToDarksoftArgs, bin_files, cmd_copy_bank, cmd_to_darksoft, is_zip, pack_gfx_read,
     pack_gfx_write, pack_program_read, real_path, suffix,
@@ -25,7 +25,10 @@ const BANK_NAMES: [(&str, &str); 8] = [
     ("cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c", "JoJo's Venture 981202"),
     ("6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504", "JoJo's Bizarre Adventure (HFTF) 990913"),
     ("07bfbe444aaf3779559f8902919fe6828cca5eb7eb729eb8da24bad68762ca89", "Street Fighter III 3rd Strike 990512"),
-    ("8e48fc68b93bf6141e8ea3e591b0067bfb9c3a4eaf3da9e35e406c76a9218fa6", "Street Fighter III 3rd Strike, Makoto Fix"),
+    (
+        "8e48fc68b93bf6141e8ea3e591b0067bfb9c3a4eaf3da9e35e406c76a9218fa6",
+        "Street Fighter III 3rd Strike 990608 (his \"Makoto Fix\" bank: Capcom's fixed revision)",
+    ),
     ("5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5", "Street Fighter III 4rd Strike"),
 ];
 
@@ -49,10 +52,21 @@ fn holds(haystack: &[u8], needle: &[u8]) -> bool {
 
 /// What the Standard SH2 program of a bank is, as far as this tool can tell: (text, a widescreen patch fits).
 pub fn bank_name(std_img: &[u8], patches: &[Patch]) -> (String, bool) {
-    let mut simm1 = std_img[..SIMM.min(std_img.len())].to_vec();
+    let simm1 = &std_img[..SIMM.min(std_img.len())];
     if (simm1.len() == SIMM && simm1.iter().all(|&b| b == 0xFF)) || simm1.iter().all(|&b| b == 0) {
         return ("empty".to_string(), false);
     }
+    let (text, fits) = bank_name_of(std_img, patches);
+    if makoto_state(std_img) == Makoto::Applied {
+        const WIDE: &str = ", with the widescreen patch";
+        let and_wide = if text.contains(WIDE) { " and the widescreen patch" } else { "" };
+        return (format!("{}, with Darksoft's Makoto fix{and_wide}", text.replace(WIDE, "")), fits);
+    }
+    (text, fits)
+}
+
+fn bank_name_of(std_img: &[u8], patches: &[Patch]) -> (String, bool) {
+    let mut simm1 = std_img[..SIMM.min(std_img.len())].to_vec();
     if let Some(b) = simm1.get_mut(SUM_BYTE) {
         *b = 0;
     }
@@ -97,14 +111,15 @@ pub struct PackListArgs {
     pub patches: Option<String>,
 }
 
-/// What each bank of a Darksoft pack holds. Returns, per bank, (the text, a widescreen patch fits).
-pub fn cmd_pack_list(a: &PackListArgs, log: Log) -> Result<Vec<(String, bool)>, String> {
+/// What each bank of a Darksoft pack holds. Returns, per bank, (the text, a widescreen patch fits, the Makoto fix).
+pub fn cmd_pack_list(a: &PackListArgs, log: Log) -> Result<Vec<(String, bool, Makoto)>, String> {
     let patches = patches_or_none(a.patches.as_deref())?;
     let mut out = Vec::new();
     for bank in 0..NBANK {
-        let (text, fits) = bank_name(&pack_program_read(&a.pack, bank, "Standard")?, &patches);
+        let std_img = pack_program_read(&a.pack, bank, "Standard")?;
+        let (text, fits) = bank_name(&std_img, &patches);
         log(&format!("bank {bank}: {text}{}", if fits { "; a widescreen patch fits" } else { "" }));
-        out.push((text, fits));
+        out.push((text, fits, makoto_state(&std_img)));
     }
     Ok(out)
 }
@@ -225,6 +240,8 @@ pub struct SlotsArgs {
     /// The slots to put the widescreen patch into: "N,N" or "all". A slot named here and not in `slot` is the
     /// pack's own bank; a slot named must hold a program a patch fits; "all" takes the slots where one does.
     pub widescreen: Option<String>,
+    /// The slots to put Darksoft's Makoto fix into: "N,N" or "all", as `widescreen` (3rd Strike 990512 only).
+    pub makoto_fix: Option<String>,
     /// The game of a slot given a plain image (or a set with chips this tool does not name), as "N=NAME".
     pub game: Vec<String>,
     /// For a set of a slot that holds several revisions: which one, as "N=TEXT" (a part of its chip names).
@@ -255,6 +272,7 @@ impl Default for SlotsArgs {
             pack: None,
             slot: Vec::new(),
             widescreen: None,
+            makoto_fix: None,
             game: Vec::new(),
             rev: Vec::new(),
             no_gfx: None,
@@ -282,16 +300,26 @@ fn fit_state(plain: &[u8], patches: &[Patch]) -> (State, Option<&'static str>) {
     (State::No, None)
 }
 
-/// (what a set or plain image named with --slot is, its fit_state). Read before anything is written, so that a
-/// source that cannot go in stops the run while the new pack is still unmade. The patch is judged as the write
-/// judges it: on the program with Darksoft's changes made when they are asked for.
+/// The Makoto fix as the plan sees a slot: as `Makoto`, or put in by Darksoft's changes for his BIOS.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SlotMakoto {
+    Is(Makoto),
+    ByDarksoft,
+}
+
+/// What `slot_source` found: the text, the fit_state, the Makoto fix.
+type SlotFound = (String, (State, Option<&'static str>), SlotMakoto);
+
+/// (what a set or plain image named with --slot is, its fit_state, its Makoto fix). Read before anything is
+/// written, so that a source that cannot go in stops the run while the new pack is still unmade. The patch is
+/// judged as the write judges it: on the program with Darksoft's changes made when they are asked for.
 fn slot_source(
     src: &str,
     given: Option<&str>,
     rev: Option<&str>,
     ultrabios: bool,
     patches: &[Patch],
-) -> Result<(String, (State, Option<&'static str>)), String> {
+) -> Result<SlotFound, String> {
     let path = Path::new(src);
     let (stored, key, name, text) = if path.is_file() && !is_zip(path) {
         let size = std::fs::metadata(path).map_err(|e| io_error(path, e))?.len();
@@ -325,17 +353,26 @@ fn slot_source(
             None => format!("{}, not an official program this knows by checksum", g.title),
         };
         let Some((k1, k2)) = g.key.filter(|_| g.name != "sfiii2") else {
-            return Ok((format!("{text}; 2nd Impact has a wide screen setting of its own"), (State::No, None)));
+            return Ok((
+                format!("{text}; 2nd Impact has a wide screen setting of its own"),
+                (State::No, None),
+                SlotMakoto::Is(Makoto::No),
+            ));
         };
         (stored, Key::Game(k1, k2), Some(name), text)
     };
+    let before = makoto_state(&as_plain(&stored, key));
     let stored = if ultrabios {
         let (changes, _) = darksoft_changes(name.as_deref(), &as_plain(&stored, key));
         with_changes(stored, key, &changes)?
     } else {
         stored
     };
-    Ok((text, fit_state(&as_plain(&stored, key), patches)))
+    let plain = as_plain(&stored, key);
+    let after = makoto_state(&plain);
+    let makoto =
+        if (before, after) == (Makoto::Fits, Makoto::Applied) { SlotMakoto::ByDarksoft } else { SlotMakoto::Is(after) };
+    Ok((text, fit_state(&plain, patches), makoto))
 }
 
 /// Stop unless every file of the pack is there and has its size: checked before anything is written.
@@ -455,17 +492,21 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
     }
     let wide_all = a.widescreen.as_deref() == Some("all");
     let mut wide_slots = slot_numbers(a.widescreen.as_deref(), "--widescreen")?;
-    // slots that --widescreen alone names: the pack's own bank, patched
+    let fix_all = a.makoto_fix.as_deref() == Some("all");
+    let mut fix_slots = slot_numbers(a.makoto_fix.as_deref(), "--makoto-fix")?;
+    // slots that --widescreen or --makoto-fix alone name: the pack's own bank, changed
     let mut own: BTreeSet<usize> = BTreeSet::new();
-    let unplanned: Vec<usize> = wide_slots.iter().copied().filter(|n| !plan.contains_key(n)).collect();
-    for n in unplanned {
-        if pack.is_some() {
-            plan.insert(n, Source::Bank(n));
-            own.insert(n);
-        } else if !wide_all {
-            return Err(format!(
-                "--widescreen {n}: slot {n} takes nothing (no --slot {n}=..., and no --pack to keep its bank from)"
-            ));
+    for (what, slots, every) in [("--widescreen", &wide_slots, wide_all), ("--makoto-fix", &fix_slots, fix_all)] {
+        let unplanned: Vec<usize> = slots.iter().copied().filter(|n| !plan.contains_key(n)).collect();
+        for n in unplanned {
+            if pack.is_some() {
+                plan.insert(n, Source::Bank(n));
+                own.insert(n);
+            } else if !every {
+                return Err(format!(
+                    "{what} {n}: slot {n} takes nothing (no --slot {n}=..., and no --pack to keep its bank from)"
+                ));
+            }
         }
     }
     if plan.is_empty() {
@@ -519,7 +560,7 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
     ));
     for n in 0..NBANK {
         let want = wide_slots.contains(&n);
-        let (text, state, mut line) = match plan.get(&n) {
+        let (text, state, mstate, mut line) = match plan.get(&n) {
             None => {
                 log(&format!("  slot {n}: {}", if pack.is_some() { "as the pack has it" } else { "empty" }));
                 continue;
@@ -529,10 +570,10 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
                 let (text, _) = bank_name(&std_img, &patches);
                 let (state, _) = fit_state(&std_img, &patches);
                 let line = format!("  slot {n}: bank {src} of the pack ({text})");
-                (text, state, line)
+                (text, state, SlotMakoto::Is(makoto_state(&std_img)), line)
             }
             Some(Source::File(src)) => {
-                let (text, (state, label)) = slot_source(
+                let (text, (state, label), mstate) = slot_source(
                     src,
                     games.get(&n).map(String::as_str),
                     revs.get(&n).map(String::as_str),
@@ -544,27 +585,53 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
                     _ => String::new(),
                 };
                 let line = format!("  slot {n}: {src} ({text}{fits})");
-                (text, state, line)
+                (text, state, mstate, line)
             }
         };
-        let mut note = "";
+        let mut note = String::new();
+        let mut puts: Vec<&str> = Vec::new();
         if want && state == State::Fits {
-            line.push_str(", with the widescreen patch put in");
+            puts.push("the widescreen patch");
         } else if want {
             wide_slots.remove(&n);
             if state == State::Applied {
-                note = "; the widescreen patch is in it already";
+                note.push_str("; the widescreen patch is in it already");
             } else if wide_all {
-                note = "; no widescreen patch fits it";
+                note.push_str("; no widescreen patch fits it");
             } else {
                 return Err(format!(
                     "{}\n--widescreen {n}: no widescreen patch fits that program; nothing written",
                     line.trim()
                 ));
             }
-            line.push_str(note);
         }
-        if own.contains(&n) && !wide_slots.contains(&n) {
+        let fix = fix_slots.contains(&n);
+        match mstate {
+            // his changes for his BIOS put it in, asked for or not
+            SlotMakoto::ByDarksoft => {
+                fix_slots.remove(&n);
+                note.push_str("; Darksoft's changes put in his Makoto fix");
+            }
+            SlotMakoto::Is(Makoto::Fits) if fix => puts.insert(0, "Darksoft's Makoto fix"),
+            SlotMakoto::Is(m) if fix => {
+                fix_slots.remove(&n);
+                if m == Makoto::Applied {
+                    note.push_str("; the Makoto fix is in it already");
+                } else if !fix_all {
+                    return Err(format!(
+                        "{}\n--makoto-fix {n}: the Makoto fix is for 3rd Strike 990512, and that program is not that \
+                         one; nothing written",
+                        line.trim()
+                    ));
+                }
+            }
+            SlotMakoto::Is(_) => {}
+        }
+        if !puts.is_empty() {
+            line.push_str(&format!(", with {} put in", puts.join(" and ")));
+        }
+        line.push_str(&note);
+        if own.contains(&n) && !wide_slots.contains(&n) && !fix_slots.contains(&n) {
             // the pack's own bank, and nothing to put into it
             log(&format!("  slot {n}: as the pack has it ({text}){note}"));
             plan.remove(&n);
@@ -589,7 +656,14 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
     }
     new_pack(pack, &a.out)?;
     log(&format!("{}: {}", a.out, if pack.is_some() { "the pack copied" } else { "an empty pack made" }));
-    let planned = Planned { plan: &plan, games: &games, revs: &revs, wide_slots: &wide_slots, keep_gfx: &keep_gfx };
+    let planned = Planned {
+        plan: &plan,
+        games: &games,
+        revs: &revs,
+        wide_slots: &wide_slots,
+        fix_slots: &fix_slots,
+        keep_gfx: &keep_gfx,
+    };
     write_slots(a, pack, &planned, log).map_err(|e| {
         format!(
             "{e}\n{}: left unfinished by the error above; delete that folder before the next try (the pack you \
@@ -617,12 +691,14 @@ struct Planned<'a> {
     games: &'a BTreeMap<usize, String>,
     revs: &'a BTreeMap<usize, String>,
     wide_slots: &'a BTreeSet<usize>,
+    fix_slots: &'a BTreeSet<usize>,
     keep_gfx: &'a BTreeSet<usize>,
 }
 
 /// The writing part of slots: each planned slot into the new pack `a.out`.
 fn write_slots(a: &SlotsArgs, pack: Option<&str>, planned: &Planned, log: Log) -> Result<(), String> {
-    let Planned { plan, games, revs, wide_slots, keep_gfx } = *planned;
+    let Planned { plan, games, revs, wide_slots, fix_slots, keep_gfx } = *planned;
+    let changed = |n: usize| wide_slots.contains(&n) || fix_slots.contains(&n);
     let variants: Vec<Option<String>> = match &a.gfx_variant {
         Some(v) => vec![Some(v.clone())],
         None => gfx_variants(&a.out),
@@ -638,6 +714,7 @@ fn write_slots(a: &SlotsArgs, pack: Option<&str>, planned: &Planned, log: Log) -
         sums: a.sums,
         simm1_darksoft: a.simm1_darksoft,
         widescreen: wide_slots.contains(&n),
+        makoto_fix: fix_slots.contains(&n),
         patches: a.patches.clone(),
         gfx: None,
         no_gfx: true,
@@ -668,13 +745,24 @@ fn write_slots(a: &SlotsArgs, pack: Option<&str>, planned: &Planned, log: Log) -
                             log,
                         )?;
                     }
-                } else if !wide_slots.contains(&n) {
+                } else if !changed(n) {
                     log(&format!("bank {n} is the pack's own already: nothing to do"));
                 }
-                if wide_slots.contains(&n) {
+                if changed(n) {
                     // a bank of a pack is taken as it is: Darksoft's changes are in it or not, as the pack has them
-                    log("a bank of a pack is taken as it is (Darksoft's changes as the pack has them): only the \
-                         widescreen patch and the sum bytes change");
+                    let what: Vec<&str> = [
+                        ("Darksoft's Makoto fix", fix_slots.contains(&n)),
+                        ("the widescreen patch", wide_slots.contains(&n)),
+                    ]
+                    .iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(w, _)| *w)
+                    .collect();
+                    log(&format!(
+                        "a bank of a pack is taken as it is (Darksoft's changes as the pack has them): only {} and \
+                         the sum bytes change",
+                        what.join(" and ")
+                    ));
                     let image = pack_program_read(source_pack, *src, "Standard")?;
                     let args =
                         ToDarksoftArgs { image: Some(image), ..to_darksoft(format!("bank {src} of the pack"), n) };
