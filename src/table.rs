@@ -172,6 +172,33 @@ fn parse_chip(n: &str) -> Option<(&str, &str, u8, u8)> {
     }
 }
 
+/// The revisions a merged set holds of its program, as `read_set` names them ("(__990608)"; "" for chips with no
+/// revision in their names), when a program SIMM is there in several (SIMM 1 first); empty when each SIMM is there
+/// once, or the set cannot be read. For a window that lets the user pick one.
+pub fn set_revisions(path: &str) -> Vec<String> {
+    let Some(files) = SetFiles::open(path) else {
+        return Vec::new();
+    };
+    let mut chips: std::collections::BTreeMap<(String, u8), BTreeSet<String>> = std::collections::BTreeMap::new();
+    for n in files.names() {
+        if let Some((g, r, simm, _)) = parse_chip(&n) {
+            chips.entry((g.to_string(), simm)).or_default().insert(r.to_string());
+        }
+    }
+    let games: BTreeSet<&String> = chips.keys().filter(|(_, s)| *s == 1).map(|(g, _)| g).collect();
+    let [game] = games.into_iter().collect::<Vec<_>>()[..] else {
+        return Vec::new();
+    };
+    for simm in [1u8, 2] {
+        if let Some(revs) = chips.get(&(game.clone(), simm))
+            && revs.len() > 1
+        {
+            return revs.iter().cloned().collect();
+        }
+    }
+    Vec::new()
+}
+
 type Lanes = [Option<String>; 4];
 /// The revisions of one SIMM of one game, in the order they were first met, each with its four chips.
 type Revisions = Vec<(String, Lanes)>;

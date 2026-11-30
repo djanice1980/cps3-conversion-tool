@@ -14,6 +14,7 @@
 //! * [`mame`]: the command `mame`
 //! * [`darksoft`]: reading one bank of a Darksoft pack (`check --pack`)
 //! * [`pack`]: the commands `from-darksoft` and `to-darksoft`
+//! * [`slots`]: the commands `pack-list`, `slots` (a new pack, slot by slot) and `to-nos` (the files of a cps3-nos kit)
 //! * [`widescreen`]: recognizing a program, this project's widescreen patches, the command `identify`
 //! * [`tomame`]: the command `to-mame` (the widescreen game as a MAME set and as MiSTer files)
 //! * [`kit`]: what Darksoft changes in a game for his UltraSIMM kit, and the sum bytes of the SIMM check
@@ -24,6 +25,7 @@ pub mod kit;
 pub mod mame;
 pub mod pack;
 pub mod sh2map;
+pub mod slots;
 pub mod table;
 pub mod tomame;
 pub mod widescreen;

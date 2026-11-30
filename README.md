@@ -4,8 +4,9 @@ Converts CPS-3 arcade game programs between the forms they are used in: an offic
 Darksoft UltraSIMM pack (for a Standard SH2 board and for a Custom SH2 board), a MAME set, and files for the
 MiSTer core. On the way it can put in the widescreen patch of the
 [CPS-3 widescreen project](https://github.com/djanice1980/CPS3-widescreen), and it corrects the mistakes found
-in the instruction tables of Darksoft's Custom SH2 files. One program with a window (five tabs) and a command
-line; the program file is called `cps3table`.
+in the instruction tables of Darksoft's Custom SH2 files. It can also make a new pack with the game of your
+choice in each of the eight slots, and write the files of a cps3-nos kit from a pack. One program with a window
+(six tabs) and a command line; the program file is called `cps3table`.
 
 ![The window with an official set loaded](docs/img/01-set-recognized.png)
 
@@ -89,7 +90,7 @@ need what any desktop has: Wayland or X11, OpenGL, and for the file choosers the
 
 ## Common jobs, step by step
 
-Five jobs people ask for, each shown two ways that do the same thing: **in the window**, and **as a command**
+Six jobs people ask for, each shown two ways that do the same thing: **in the window**, and **as a command**
 of the same program (`./cps3table` followed by words; [Download](#download) says how to write that on your system). Text in
 `<angle brackets>` is a placeholder you replace. What happens underneath is explained in the full guide of the
 CPS-3 widescreen project, [https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md); its Python tool
@@ -98,7 +99,7 @@ takes the same commands.
 **Before any job that touches a Darksoft pack: make a copy of the pack folder and work on the copy.** The pack
 folder is the one that holds `SIMM 1-2` and `SIMM 3-6`. Keep the original untouched; job 3 needs it. The tool
 writes into the pack you name and nowhere else, and only when you tick "really write" (window) or add `--write`
-(command).
+(command). Job 6 is the exception that needs no copy: it only reads the pack and makes a new pack folder.
 
 What is in which bank of the pack, and what the tool needs for it:
 
@@ -355,6 +356,94 @@ commands as written and Darksoft's Custom SH2 UltraBIOS: a 1P game of 12,000 fra
 checked against the table without a fault. The other games were not run through `to-mame` (no official sets of
 their patched revisions at hand).
 
+### Job 6: choose the slot of each game, and files for a cps3-nos kit
+
+A Darksoft kit holds eight games, one per bank; here I call a bank a **slot**. This job makes a new pack with
+the game you want in each slot. The games come from a Darksoft pack, from your own sets, or both. A game works
+in any slot because each slot is a full bank of the same address space.
+
+The result is always a **new pack folder**, which must be new or empty. The pack you start from is only read,
+so this job needs no copy of it, and nothing is ever overwritten.
+
+**In the window:**
+
+1. Open the tab **Slots**.
+2. **Pack to start from (only read):** choose a pack folder, or leave it empty to start with eight empty slots.
+   The widescreen pack the CPS3 Widescreen app makes is a good start: its banks already have the patch and the
+   fixes.
+3. **Your own sets:** press **Add a set...** for each set (.zip) or plain program image you want to use, or
+   paste its path into the field next to it and press **Add**. Each line says what the tool recognizes the set
+   as and whether a widescreen patch fits it. **Remove** takes a set off the list. A merged set that holds
+   several revisions of its game gets a **revision** list on its line: pick the one you want (the tool picks
+   none for you), and every slot that gets this set gets that revision.
+4. For each of **Slot 0** to **Slot 7** pick what goes in: "as the pack has it" ("empty" without a pack), one
+   of the pack's banks, or one of your sets. Tick **widescreen** where you want the patch put in; the box can be
+   ticked only when a patch fits what you picked (the list says so for a bank, the line of the set for a set).
+   On a slot left "as the pack has it" the box patches the pack's own bank of that slot.
+5. Leave **Darksoft's changes for his BIOS** and the **sum bytes** ticked, as in job 1. They count for the sets
+   and images written.
+6. **New pack folder:** a new or empty folder.
+7. Press **Show the plan** to read what will be done (nothing is written), then **Make the pack**. The report
+   ends with a list of what each bank of the new pack holds.
+
+![The Slots tab after a run](docs/img/06-slots.png)
+
+**As a command.** `bank:K` is bank K of the pack given with `--pack`; anything else is a set or a plain
+image of yours. This example moves 3rd Strike into slot 1 and Red Earth into slot 5, puts the widescreen patch
+into the moved 3rd Strike, writes your own JoJo's Venture set with widescreen into slot 3, and leaves the other
+slots as the pack has them. First without `--write`, to read the plan:
+
+```bash
+./cps3table slots --pack "<your pack>" --out "<new pack folder>" --slot 1=bank:5 --slot 5=bank:1 --slot 3=jojo.zip --widescreen 1,3
+```
+
+```bash
+./cps3table slots --pack "<your pack>" --out "<new pack folder>" --slot 1=bank:5 --slot 5=bank:1 --slot 3=jojo.zip --widescreen 1,3 --write
+```
+
+What each kind of source gives:
+
+- **A bank of the pack** is copied as it is: the Standard SH2 program, the Custom SH2 program and the
+  graphics, byte for byte.
+- **A bank of the pack with widescreen:** the bank is copied, then its Standard SH2 program is taken as it is
+  (Darksoft's changes as the pack has them), gets the patch, and both program files are written again, the
+  Custom SH2 one with this tool's table. `--widescreen N` for a slot not given with `--slot` does this to the
+  pack's own bank N, in its own slot.
+- **A set of yours** is written as in job 1: with Darksoft's changes for his BIOS and the sum bytes, and with
+  the patch when you asked for it.
+
+To see what a pack holds (it only reads the pack):
+
+```bash
+./cps3table pack-list "<pack folder>"
+```
+
+**Files for a cps3-nos kit.** [cps3-nos](https://github.com/herzmx/cps3-nos) is another eight-game SIMM set. It
+is written with the files `NOS10` to `NOS60`, which hold the same eight games in another byte order. The tool
+writes them from any Darksoft pack; in the window that is the tick **also write the cps3-nos files (NOS10 to
+NOS60) into** on the Slots tab, or the part **cps3-nos files from a pack** below it (pack folder, output folder,
+**Write the NOS files**).
+
+```bash
+./cps3table to-nos "<pack folder>" --out "<folder for the NOS files>"
+```
+
+or, in the same run that makes the pack, add `--nos "<folder for the NOS files>"` to the `slots` command.
+
+It writes `NOS10_Standard` and `NOS20_Standard`, `NOS10_Custom` and `NOS20_Custom` (the two program SIMMs,
+64 MB each), and `NOS30` to `NOS60` (the graphics SIMMs, 128 MB each). Of the program files you write the
+Standard pair or the Custom pair, by the CPU of the cartridge, as with a Darksoft pack. A folder that holds one
+of these files already is refused: nothing is overwritten. How the files get onto the kit is in that project's
+README.
+
+Tested: the run of the example above with `--widescreen 1,3,4` (so the pack's own bank 4 is patched as well)
+and `--nos`, on the 2021-01-09 pack, and a second one on a pack with two
+files of graphics SIMM 5 (as the 2021-04-02 pack has; each file then gives its own NOS file, `NOS50_MakotoFIX`
+and `NOS50_reTHIRD`). In both, this program and the Python tool made the same new pack and the same NOS files,
+byte for byte, and the window made the same files as the command. What the Python tool's results were checked
+against is in the [guide, job 6](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md): the NOS files were checked against the cps3-nos project's own
+converter. **The NOS files have NOT been run on such a kit, and nothing of this job has run on a real board.**
+
 
 ## The window
 
@@ -408,6 +497,28 @@ below).
   with all eight), "copy the two program files only", and its own write box, off at the start. **It
   changes the target pack's files in place**; the source pack is only read.
 
+**Slots**: a new pack, slot by slot, and the files of a cps3-nos kit (see `slots`, `pack-list` and `to-nos`
+below, and [job 6](#job-6-choose-the-slot-of-each-game-and-files-for-a-cps3-nos-kit)).
+
+- Pack to start from (only read): optional. With one, the window reads it (as `pack-list` does) and the lists of
+  the slots hold its eight banks; without one, slots that are not filled stay empty.
+- Your own sets: the sets (.zip) and plain images you add, each with what the tool recognizes it as and whether
+  a widescreen patch fits, and a Remove button. "Add a set..." opens the file chooser; a path typed or pasted
+  into the field is added with "Add". A merged set with several revisions has a list "revision:" ("choose
+  one" until you pick one; the chips with no revision in their names are one of the entries when the set has
+  them), and the revision picked is passed as `--rev N=TEXT` for each slot that gets that set.
+- Slot 0 to Slot 7: a list with "as the pack has it" (or "empty"), the pack's banks ("bank K: ..." in the words
+  of `pack-list`) and your sets; and the box "widescreen", which can be ticked only when a patch fits what the
+  slot gets and is cleared when it no longer does. On "as the pack has it" it is the pack's own bank of that slot
+  that gets the patch (`--widescreen N` without `--slot N`).
+- "Darksoft's changes for his BIOS (region from his menu, cart ID, Red Earth's CD check)" and "sum bytes for the
+  test menu's SIMM check", both on when the program starts, for the sets and images written.
+- New pack folder: must be new or empty. "also write the cps3-nos files (NOS10 to NOS60) into": a folder for
+  them.
+- "Show the plan" is the dry run; "Make the pack" makes the new folder. There is no write box here: the result
+  is always a new folder and nothing is overwritten.
+- cps3-nos files from a pack: a pack folder, an output folder, and "Write the NOS files".
+
 **MAME / MiSTer**: two parts, each with its own Run button (see `to-mame` and `mame` below).
 
 - The widescreen game for MAME and MiSTer: your official set (the window says what it is and whether a patch
@@ -428,6 +539,10 @@ With arguments the program is the command line, with the commands and options of
     cps3table from-darksoft <pack dir> --bank N --out DIR [--game NAME] [--gfx-variant S]
     cps3table to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
     cps3table copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
+    cps3table pack-list <pack dir>
+    cps3table slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
+                    [--nos DIR] [--write]
+    cps3table to-nos <pack dir> --out DIR
     cps3table to-mame <set> --out DIR [--mister] [--bios SET]
     cps3table check <Standard image> <Custom image> [--list N]
     cps3table check --pack <Darksoft pack dir> --bank <0-7> [--list N]
@@ -484,6 +599,16 @@ Examples (`cps3table` stands for the program as you start it on your system, see
 
     # all eight banks: the copy is Darksoft's pack again
     cps3table copy-bank "Darksoft pack" --pack "pack copy" --bank all --write
+
+    # what does each bank of a pack hold? (only reads the pack)
+    cps3table pack-list "Darksoft pack"
+
+    # a new pack: 3rd Strike moved into slot 1 with widescreen, a set of yours into slot 3; first the plan
+    cps3table slots --pack "Darksoft pack" --out "new pack" --slot 1=bank:5 --slot 3=jojo.zip --widescreen 1,3
+    cps3table slots --pack "Darksoft pack" --out "new pack" --slot 1=bank:5 --slot 3=jojo.zip --widescreen 1,3 --write
+
+    # the files of a cps3-nos kit from a pack
+    cps3table to-nos "new pack" --out nos
 
     # widescreen 3rd Strike as a MAME set (out/mame/sfiii3nr1.zip) and as MiSTer files (out/mister/)
     cps3table to-mame sfiii3nr1.zip --out out --mister
@@ -646,6 +771,68 @@ and nothing is written.
   several for a SIMM
 - `--write`: really write into `--pack`
 
+### pack-list
+
+Says what each bank of a pack holds, as far as the tool can tell, one line per bank, and writes nothing:
+Darksoft's own files are known by checksum (of the Standard SH2 program's SIMM 1, the sum byte apart), other
+programs by the widescreen patch that fits them or is in them, and failing that by the game's title text. "; a
+widescreen patch fits" at the end of a line says that `slots --widescreen` can patch that bank.
+
+- `--patches DIR`: as for `table`
+
+### slots
+
+Makes a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack given with
+`--pack` is only read: the new folder starts as a copy of it (or, without `--pack`, as eight empty banks), and
+each `--slot N=SOURCE` then puts a game into slot N. Without `--write` only the plan is printed. `--out` and
+`--nos` must be new or empty folders, not the same one, and `--out` cannot be the pack itself: nothing is ever
+overwritten. A game works in any slot because each slot is a full bank of the same address space.
+
+- `--out DIR`: the pack folder to make
+- `--pack DIR`: the pack to start from (only read)
+- `--slot N=SOURCE`: what goes into slot N (0 to 7); may be given up to eight times, each slot once. SOURCE is
+  `bank:K` (bank K of `--pack`: Standard SH2 program, Custom SH2 program and graphics, byte for byte, as
+  `copy-bank` does) or a set or plain image of yours (written as `to-darksoft` writes it)
+- `--widescreen N,N|all`: the slots to put the widescreen patch into. A slot named here and not with `--slot`
+  is the pack's own bank (without `--pack` that is an error). Each slot named must hold a program a patch fits,
+  or the run stops before anything is written (a program that has the patch already is let through with a
+  note); `all` takes every slot where one fits and names the others. For a bank of the pack its Standard
+  program is taken as it is (Darksoft's changes as the pack has them), patched and written again with a table of
+  this tool
+- `--game N=NAME`: the game of slot N, for a slot given a plain image (or a set with chips this tool does not
+  name)
+- `--rev N=TEXT`: for a set of slot N that holds several revisions, which one (a part of the revision in its
+  chip names, as with `--rev` of `table`; `--rev 3=990608`). Only for a slot given a set or image
+- `--no-gfx N,N|all`: the slots given a set or image whose graphics stay as the new pack has them (`all`: every
+  such slot; a bank is always copied with its graphics)
+- `--ultrabios` / `--no-ultrabios`, `--sums` / `--no-sums`, `--simm1 table|darksoft`: as for `to-darksoft`, for
+  the sets and images written
+- `--gfx-variant S`: work on this graphics file only, when the pack has several of a SIMM (default: every game's
+  graphics go into all of them)
+- `--nos DIR`: also write the cps3-nos files of the new pack into DIR (see `to-nos`)
+- `--patches DIR`: as for `table`
+- `--write`: really make the pack
+
+Everything that can stop the run is checked before the new folder is made: the slots and options, each set
+and image (read and recognized, as the plan shows), the patches asked for (judged on the program as it will be
+written, so with Darksoft's changes when they are on), and every file of the pack with its size. Should an error
+still stop the run after that, the report says the new folder is unfinished: delete it and run again. An error
+while the NOS files are written says that only that folder is unfinished: delete it and run `to-nos` on the new
+pack, which is complete. The pack you started from is only read in any case.
+
+### to-nos
+
+Writes the files of a [cps3-nos](https://github.com/herzmx/cps3-nos) kit from a Darksoft pack: the same eight
+games in the same order, in that kit's byte order. The two program SIMMs are written twice, as `NOS10_Standard`
+/ `NOS20_Standard` and as `NOS10_Custom` / `NOS20_Custom` (64 MB each); you write the pair that fits the CPU of
+the cartridge. `NOS30` to `NOS60` are the graphics SIMMs (128 MB each); when a pack has several files of one
+graphics SIMM, each gives its own NOS file with the same ending (`NOS50_MakotoFIX`). It only reads the pack,
+checks every file of it for its size before it writes anything, and refuses a folder that holds one of these
+files already. The files follow that project's description and were
+checked against its own conversion script; they have not been run on such a kit.
+
+- `--out DIR`: the folder to write the NOS files into
+
 ### to-mame
 
 Makes the widescreen game for an emulator of the board with its real key: MAME's ordinary machines and the MiSTer
@@ -710,6 +897,17 @@ darksoft`, and bank copies between the two copies, one bank and all eight) and a
 hold the same bytes; after the first write also that only that one bank differs from the pack. The pack itself is
 only read, its files are hashed before and after, and the copies are deleted when the steps pass.
 
+`pack-list`, the plans of `slots` (dry runs with and without a pack, with the pack's own banks patched, with
+`--widescreen all`, a merged set with `--rev N=TEXT`) and the errors of `slots` and `to-nos` (a merged set
+without `--rev`, `--rev` for a bank) are among the extras. The merged set is made by the script from the 3rd
+Strike set: each 990608 program chip is written a second time under the name of 990512, the same bytes; it is
+kept under `target/verify/` and deleted at the end of the run. `slots --write` is compared on
+results: each tool makes a new pack and its NOS files in a folder of its own under `target/verify/` (banks
+moved, the widescreen patch put into a moved bank, into the pack's own bank in its slot and into a set, `--nos`;
+and once more from a pack with two files of graphics SIMM 5), the two reports are compared with only the names
+of the two folders made the same, every file of both results is hashed and compared, and the folders are deleted
+again.
+
 ## Layout
 
     src/lib.rs        the library (no GUI code)
@@ -719,6 +917,7 @@ only read, its files are hashed before and after, and the copies are deleted whe
     src/mame.rs       the command mame; src/audit.lua is its audit script
     src/darksoft.rs   one bank of a Darksoft pack (check --pack)
     src/pack.rs       the commands from-darksoft, to-darksoft and copy-bank
+    src/slots.rs      the commands pack-list, slots and to-nos
     src/tomame.rs     the command to-mame; src/mister-readme.txt and src/eeprom.txt are its texts
     src/kit.rs        Darksoft's changes to a game for his kit (--ultrabios), the sum bytes of the SIMM check
     src/widescreen.rs recognizing a program, the widescreen patches, the command identify

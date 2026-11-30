@@ -38,7 +38,7 @@ fn io_error(path: &Path, e: std::io::Error) -> String {
 }
 
 /// The names in `dir` that start with `stem` and end in ".bin", sorted.
-fn bin_files(dir: &Path, stem: &str) -> Vec<String> {
+pub(crate) fn bin_files(dir: &Path, stem: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if dir.is_dir()
         && let Ok(rd) = std::fs::read_dir(dir)
@@ -55,7 +55,7 @@ fn bin_files(dir: &Path, stem: &str) -> Vec<String> {
 }
 
 /// What a file name has between the stem and ".bin".
-fn suffix<'a>(name: &'a str, stem: &str) -> &'a str {
+pub(crate) fn suffix<'a>(name: &'a str, stem: &str) -> &'a str {
     name.get(stem.len()..name.len().saturating_sub(4)).unwrap_or("")
 }
 
@@ -372,7 +372,7 @@ pub struct CopyBankArgs {
 
 /// The path with its links followed, as far as it exists (what Python's os.path.realpath gives for the cases
 /// that matter here: two names of one folder).
-fn real_path(p: &str) -> PathBuf {
+pub(crate) fn real_path(p: &str) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| {
         let path = Path::new(p);
         let joined = if path.is_absolute() {
@@ -475,15 +475,20 @@ pub fn cmd_copy_bank(a: &CopyBankArgs, log: Log) -> Result<(), String> {
 
 #[derive(Clone)]
 pub struct ToDarksoftArgs {
-    /// A MAME set (.zip or folder) or a plain program image.
+    /// A MAME set (.zip or folder) or a plain program image. With `image` given, only the name it goes by.
     pub source: String,
+    /// The program itself, as a plain (Standard SH2) image, instead of a file: `slots` hands over a bank of a
+    /// pack this way.
+    pub image: Option<Vec<u8>>,
     /// The folder that holds "SIMM 1-2" and "SIMM 3-6": a COPY.
     pub pack: String,
     pub bank: i64,
     pub game: Option<String>,
     pub rev: Option<String>,
-    /// Make Darksoft's changes for his BIOS (region from his menu, cart ID, Red Earth's CD check). On by default.
-    pub ultrabios: bool,
+    /// Make Darksoft's changes for his BIOS (region from his menu, cart ID, Red Earth's CD check): Some(true), the
+    /// default; Some(false) says they are not made; None takes the program as it is and says nothing about them
+    /// (a bank of a pack, in `slots`).
+    pub ultrabios: Option<bool>,
     /// Bring every SIMM's byte sum to the value the test menu's SIMM check expects. On by default.
     pub sums: bool,
     /// The sum byte of SIMM 1 (--simm1): false ("table") brings its sum to the value the SIMM check expects; true
@@ -509,11 +514,12 @@ impl Default for ToDarksoftArgs {
     fn default() -> Self {
         ToDarksoftArgs {
             source: String::new(),
+            image: None,
             pack: String::new(),
             bank: 0,
             game: None,
             rev: None,
-            ultrabios: true,
+            ultrabios: Some(true),
             sums: true,
             simm1_darksoft: false,
             widescreen: false,
@@ -540,8 +546,13 @@ pub fn cmd_to_darksoft(a: &ToDarksoftArgs, log: Log) -> Result<(), String> {
     let mut gfx: Chips = Vec::new();
     let source = Path::new(&a.source);
     let given_game = a.game.clone().filter(|g| !g.is_empty());
-    let (stored, key, name): (Vec<u8>, Key, Option<String>) = if source.is_file() && !is_zip(source) {
-        let stored = read_file(&a.source)?;
+    let (stored, key, name): (Vec<u8>, Key, Option<String>) = if a.image.is_some()
+        || (source.is_file() && !is_zip(source))
+    {
+        let stored = match &a.image {
+            Some(image) => image.clone(),
+            None => read_file(&a.source)?,
+        };
         if stored.len() != SIMM && stored.len() != 2 * SIMM {
             return Err(format!(
                 "{}: a plain program image is 8 or 16 MB; or give a MAME set (.zip or folder)",
@@ -570,8 +581,7 @@ pub fn cmd_to_darksoft(a: &ToDarksoftArgs, log: Log) -> Result<(), String> {
     };
     // a set is looked up by its checksum; a plain image is not
     let official = key != Key::Plain;
-    let (stored, patch) =
-        identify(name.as_deref(), stored, key, Some(a.ultrabios), a.patches.as_deref(), official, log)?;
+    let (stored, patch) = identify(name.as_deref(), stored, key, a.ultrabios, a.patches.as_deref(), official, log)?;
     let (stored, key, marks) = widescreen(stored, key, patch, a.widescreen, log)?;
     if let Some(path) = a.gfx.as_deref().filter(|p| !p.is_empty()) {
         gfx = read_gfx_chips(path)?;

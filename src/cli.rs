@@ -4,6 +4,7 @@ use cps3table::mame::{MameArgs, cmd_mame};
 use cps3table::pack::{
     CopyBankArgs, FromDarksoftArgs, ToDarksoftArgs, cmd_copy_bank, cmd_from_darksoft, cmd_to_darksoft,
 };
+use cps3table::slots::{PackListArgs, SlotsArgs, ToNosArgs, cmd_pack_list, cmd_slots, cmd_to_nos};
 use cps3table::table::{CheckArgs, ConvertArgs, GAMES, TableArgs, cmd_check, cmd_convert, cmd_table};
 use cps3table::tomame::{ToMameArgs, cmd_to_mame};
 use cps3table::widescreen::{IdentifyArgs, cmd_identify};
@@ -20,6 +21,10 @@ cps3table: which halfwords of a CPS-3 program are instructions, from a dump of t
   cps3table from-darksoft <pack dir> --bank N --out DIR [--game NAME] [--gfx-variant S]
   cps3table to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
   cps3table copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
+  cps3table pack-list <pack dir>
+  cps3table slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
+                  [--nos DIR] [--write]
+  cps3table to-nos <pack dir> --out DIR
   cps3table to-mame <set> --out DIR [--mister] [--bios SET]
   cps3table check <Standard image> <Custom image> [--list N]
   cps3table check --pack <Darksoft pack dir> --bank <0-7> [--list N]
@@ -95,6 +100,45 @@ copy-bank copy one bank of a pack into a bank of another pack as it is: the Stan
             --gfx-variant S     which graphics file of the source when it has several for a SIMM
             --to-gfx-variant S  which graphics file of --pack (default: as the source)
             --write             really write into --pack
+pack-list say what each bank of a pack holds, as far as the tool can tell: Darksoft's own files by checksum,
+          other programs by the widescreen patch that fits them or is in them. Reads the pack only.
+            --patches DIR       where the patch files are (default: the ones built into this program)
+slots     make a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack
+          given with --pack is only read: the new folder starts as a copy of it (or, without --pack, as
+          eight empty banks), and each --slot then puts a game into a slot. Without --write only the plan
+          is printed. --out (and --nos) must be new or empty folders: nothing is ever overwritten. The
+          sources, the patches and the pack's files are all checked before the new folder is made; an error
+          after that says the folder is unfinished.
+            --out DIR           the pack folder to make
+            --pack DIR          the pack to start from (only read)
+            --slot N=SOURCE     what goes into slot N (0 to 7); may be given up to eight times. SOURCE is
+                                bank:K (bank K of --pack: Standard SH2 program, Custom SH2 program and
+                                graphics, byte for byte, as copy-bank does) or a set or plain image of
+                                yours (written as to-darksoft writes it)
+            --widescreen N,N|all    the slots to put the widescreen patch into; a slot named here and not
+                                with --slot is the pack's own bank; a number named must have a patch that
+                                fits, \"all\" takes the slots where one does. For a bank of the pack its
+                                Standard program is taken as it is (Darksoft's changes as the pack has
+                                them), patched and written again with a table of this tool
+            --game N=NAME       the game of slot N, for a plain image (or a set with chips this tool does
+                                not name)
+            --rev N=TEXT        for a set of slot N that holds several revisions: which one (a part of its
+                                chip names)
+            --no-gfx N,N|all    the slots given a set or image whose graphics stay as the new pack has them
+            --ultrabios, --no-ultrabios, --sums, --no-sums, --simm1 table|darksoft
+                                as for to-darksoft, for the sets and images written
+            --gfx-variant S     work on this graphics file only, when the pack has several of a SIMM
+                                (default: every game's graphics go into all of them)
+            --nos DIR           also write the cps3-nos files of the new pack into DIR (see to-nos)
+            --patches DIR       where the patch files are (default: the ones built into this program)
+            --write             really make the pack
+to-nos    write the files of a cps3-nos kit (github.com/herzmx/cps3-nos; NOS10 to NOS60) from a Darksoft
+          pack: the same eight games in the same order, in that kit's byte order. Each program SIMM is
+          written twice, as NOS10_Standard / NOS20_Standard and NOS10_Custom / NOS20_Custom; you write the
+          pair that fits the CPU of the cartridge. This follows that project's description of its files
+          and was checked against its own conversion script; it has not been run on such a kit. Reads the
+          pack only (every file of it is checked for its size first), and overwrites nothing.
+            --out DIR           the folder to write the NOS files into
 to-mame   make the widescreen game for an emulator of the board with its real key: MAME's ordinary machines
           and the MiSTer core. It takes your official set, puts the widescreen patch in (it stops when
           none fits) and writes the program back encrypted with the game's key, as <out>/mame/<set>.zip
@@ -116,7 +160,7 @@ table, convert and to-darksoft also take hints, each of which may be given more 
 The images hold game data: keep them to yourself. See README.md for what the commands do and how sure the
 table is.";
 
-const USAGE: &str = "usage: cps3table {identify,table,check,convert,mame,from-darksoft,to-darksoft,copy-bank,to-mame} ...   \
+const USAGE: &str = "usage: cps3table {identify,table,check,convert,mame,from-darksoft,to-darksoft,copy-bank,to-mame,pack-list,slots,to-nos} ...   \
                      (cps3table --help for the commands)";
 
 /// What one command accepts: options that take a value, and switches.
@@ -303,6 +347,63 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
             };
             cmd_copy_bank(&a, log).map_err(Fail::Run)
         }
+        "pack-list" => {
+            let spec = Spec { options: &["patches"], switches: &[] };
+            let p = parse(rest, &spec).map_err(usage)?;
+            positionals(&p, &["pack"]).map_err(usage)?;
+            let a = PackListArgs { pack: p.positional[0].clone(), patches: p.last("patches") };
+            cmd_pack_list(&a, log).map(|_| ()).map_err(Fail::Run)
+        }
+        "slots" => {
+            let spec = Spec {
+                options: &[
+                    "out",
+                    "pack",
+                    "slot",
+                    "widescreen",
+                    "game",
+                    "rev",
+                    "no-gfx",
+                    "simm1",
+                    "gfx-variant",
+                    "nos",
+                    "patches",
+                ],
+                switches: &["ultrabios", "no-ultrabios", "sums", "no-sums", "write"],
+            };
+            let p = parse(rest, &spec).map_err(usage)?;
+            positionals(&p, &[]).map_err(usage)?;
+            let simm1 = p.last("simm1").unwrap_or_else(|| "table".to_string());
+            if simm1 != "table" && simm1 != "darksoft" {
+                return Err(Fail::Usage(format!(
+                    "argument --simm1: invalid choice: '{simm1}' (choose from table, darksoft)"
+                )));
+            }
+            let a = SlotsArgs {
+                out: required(&p, "out").map_err(usage)?,
+                pack: p.last("pack"),
+                slot: p.all("slot"),
+                widescreen: p.last("widescreen"),
+                game: p.all("game"),
+                rev: p.all("rev"),
+                no_gfx: p.last("no-gfx"),
+                ultrabios: p.toggle("ultrabios", true),
+                sums: p.toggle("sums", true),
+                simm1_darksoft: simm1 == "darksoft",
+                gfx_variant: p.last("gfx-variant"),
+                nos: p.last("nos"),
+                write: p.switch("write"),
+                patches: p.last("patches"),
+            };
+            cmd_slots(&a, log).map_err(Fail::Run)
+        }
+        "to-nos" => {
+            let spec = Spec { options: &["out"], switches: &[] };
+            let p = parse(rest, &spec).map_err(usage)?;
+            positionals(&p, &["pack"]).map_err(usage)?;
+            let a = ToNosArgs { pack: p.positional[0].clone(), out: required(&p, "out").map_err(usage)? };
+            cmd_to_nos(&a, log).map_err(Fail::Run)
+        }
         "to-mame" => {
             let spec = Spec { options: &["out", "game", "rev", "bios", "patches"], switches: &["mister"] };
             let p = parse(rest, &spec).map_err(usage)?;
@@ -426,11 +527,12 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
             }
             let a = ToDarksoftArgs {
                 source: p.positional[0].clone(),
+                image: None,
                 pack: required(&p, "pack").map_err(usage)?,
                 bank: required_number(&p, "bank").map_err(usage)?,
                 game: game_choice(&p).map_err(usage)?,
                 rev: p.last("rev"),
-                ultrabios: p.toggle("ultrabios", true),
+                ultrabios: Some(p.toggle("ultrabios", true)),
                 sums: p.toggle("sums", true),
                 simm1_darksoft: simm1 == "darksoft",
                 widescreen: p.switch("widescreen"),
@@ -446,7 +548,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
             cmd_to_darksoft(&a, log).map_err(Fail::Run)
         }
         other => Err(Fail::Usage(format!(
-            "argument cmd: invalid choice: '{other}' (choose from identify, table, check, convert, mame, from-darksoft, to-darksoft, copy-bank, to-mame)"
+            "argument cmd: invalid choice: '{other}' (choose from identify, table, check, convert, mame, from-darksoft, to-darksoft, copy-bank, to-mame, pack-list, slots, to-nos)"
         ))),
     }
 }

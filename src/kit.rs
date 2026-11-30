@@ -77,7 +77,7 @@ pub fn simm_sum(simm: u8) -> u8 {
 }
 
 /// Where the sum byte is in a program SIMM, and in the last chip of a graphics SIMM.
-const SUM_BYTE: usize = 0x7F_EE07;
+pub(crate) const SUM_BYTE: usize = 0x7F_EE07;
 pub const GFX_SUM_BYTE: usize = 0x1F_F703;
 const SIMM: usize = 0x80_0000;
 

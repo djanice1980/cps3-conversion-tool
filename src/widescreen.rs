@@ -21,6 +21,12 @@ const OFFICIAL: [(&str, &str); 7] = [
     ("127ea590b588006b79cc787fb9cc1a4af9d6944bf2720fc518570a3001d52a87", "Street Fighter III 2nd Impact 970930"),
 ];
 
+/// The official program a stored image is, by its checksum.
+pub(crate) fn official_name(stored: &[u8]) -> Option<&'static str> {
+    let hash = sha256_hex(stored);
+    OFFICIAL.iter().find(|(h, _)| *h == hash).map(|(_, name)| *name)
+}
+
 /// (patch file, the program it was made for, the file as built in), tried in this order: the first that fits is
 /// the one. 4rd Strike is a hack of 3rd Strike 990608 that uses the room Makoto Fix's patch puts its code in, so
 /// its patch comes after.

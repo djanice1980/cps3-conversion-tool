@@ -17,10 +17,13 @@
 #   hints-*      one convert --to custom with --entry, --code and --data
 #   standard-*   convert --to standard on every Custom image the Python tool wrote for custom-*
 # and, as extras (the commands that write no table, a set given as a folder, and the errors):
-#   check-*, mame-*, folder-*, fromdarksoft-*, identify-*, tomame-*, error-*
+#   check-*, mame-*, folder-*, fromdarksoft-*, identify-*, tomame-*, packlist, slots-dryrun-*, error-*
 # (a .zip that a case writes is compared member by member: names in order, contents, the fixed date)
 # and the commands that write into a Darksoft pack:
 #   todarksoft-*, copybank-*
+# and the command that makes a new pack (and the files of a cps3-nos kit from it):
+#   slots-write-*: each tool makes its own new pack under target/verify/ (slots-<tool>, slots-<tool>-nos); every
+#                  file of it is hashed, then the folders are deleted again (they are 1.5 GB and more per tool)
 #
 # SAFETY: to-darksoft --write and copy-bank --write change a pack's files in place. This script never gives them
 # the pack itself (CPS3_PACK), which is only read: each tool gets its own two copies under target/verify/
@@ -207,6 +210,44 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
         x error-tomame-nofit to-mame "$NOFIT/set" --mister --out @OUT@
     fi
     x error-widescreen-sfiii2n table "$SETS/sfiii2n.zip" --widescreen --images --out @OUT@
+    # pack-list, and slots without --write: what a pack holds, the plan of a new pack, the errors (nothing is
+    # written; the pack is only read)
+    if [ $HAVE_PACK = 1 ]; then
+        x packlist pack-list "$PACK"
+        x slots-dryrun slots --out @OUT@ --pack "$PACK" --slot 1=bank:5 --slot 5=bank:1 --slot 3="$SETS/jojo.zip" \
+            --slot 6=bank:6 --widescreen 1,3
+        x slots-dryrun-all-nos slots --out @OUT@ --pack "$PACK" --slot 0=bank:2 --slot 2=bank:0 \
+            --slot 7="$SETS/sfiii3nr1.zip" --widescreen all --no-gfx 7 --nos @OUT@-nos --no-ultrabios --no-sums \
+            --simm1 darksoft
+        x error-slots-twice slots --out @OUT@ --pack "$PACK" --slot 3=bank:1 --slot 3=bank:2
+        x error-slots-no-slot slots --out @OUT@ --pack "$PACK"
+        x error-slots-out-not-empty slots --out "$V/py" --pack "$PACK" --slot 1=bank:2 --write
+        x error-slots-widescreen-list slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --widescreen 1,9
+        x error-slots-game slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --game 2=sfiii3
+        x error-tonos-there to-nos "$PACK" --out "$V/nos-there"
+        # --widescreen alone names the pack's own bank; "all" takes every bank a patch fits
+        x slots-dryrun-own-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:5 --widescreen 1,4
+        x slots-dryrun-all-banks slots --out @OUT@ --pack "$PACK" --widescreen all
+        x error-slots-widescreen-no-patch slots --out @OUT@ --pack "$PACK" --widescreen 2
+        x error-slots-game-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --game 1=sfiii3
+        x error-slots-nogfx-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --no-gfx 1
+        x error-slots-nos-not-empty slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --nos "$V/py"
+        x error-slots-rev-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --rev 1=x
+    fi
+    x error-slots-widescreen-no-slot slots --out @OUT@ --slot 4="$SETS/sfiii3nr1.zip" --widescreen 3
+    x error-slots-set-no-patch slots --out @OUT@ --slot 3="$SETS/sfiii2n.zip" --widescreen 3
+    x error-tonos-short-file to-nos "$V/short-pack" --out @OUT@
+    # a merged set with two revisions of the program: which one goes in is said with --rev N=TEXT
+    if [ -f "$MERGED" ]; then
+        x slots-dryrun-merged-rev slots --out @OUT@ --slot 3="$MERGED" --rev 3=990608 --widescreen 3
+        x error-slots-merged-no-rev slots --out @OUT@ --slot 3="$MERGED" --widescreen 3
+    fi
+    x slots-dryrun-no-pack slots --out @OUT@ --slot 4="$SETS/sfiii3nr1.zip" --widescreen 4
+    x error-slots-bank-without-pack slots --out @OUT@ --slot 3=bank:1
+    x error-slots-source-missing slots --out @OUT@ --slot 3="$V/no-such-set.zip"
+    x error-slots-out-is-pack slots --pack "$V/fake-pack" --out "$V/fake-pack" --slot 1=bank:2 --write
+    x error-slots-not-a-pack slots --pack "$V/py" --out @OUT@ --slot 1=bank:2
+    x error-tonos-not-a-pack to-nos "$V/py" --out @OUT@
     x error-identify-size identify "$HERE/LICENSE"
     # a plain 2nd Impact image named as such: no patch needed (the stock Standard image of bank 2)
     if [ -f "$V/banks/bank2-standard.bin" ]; then
@@ -318,6 +359,53 @@ pack_steps() {          # <step function>: the steps, in order. $copy and $src a
     $step error-copybank-all-same-pack copy-bank "$copy" --pack "$copy" --bank all --write
 }
 
+# ---------------------------------------------------------------------------------------------------------------
+# slots --write: each tool makes a new pack (and its cps3-nos files) in a folder of its own. The pack is only
+# read. Every file made is hashed; the folders are deleted again right away. The Python tool's report and hashes
+# are kept from run to run.
+
+SLOTCASES=()
+TWO=0                   # 1 once the pack with two files of SIMM 5 is made
+slots_made() {          # <py | rs> <case> <arguments of slots after --out and --nos>
+    local tool="$1" name="$2"; shift 2
+    local d="$V/$tool/$name" out
+    case "$tool" in py) out="$V/slots-py" ;; rs) out="$V/slots-rs" ;; *) return 1 ;; esac
+    if [ "$tool" = py ] && [ -f "$d/.done" ]; then return 0; fi
+    rm -rf "$d"; mkdir -p "$d"
+    if [ "$tool" = py ]; then
+        rm -rf "$V/slots-py" "$V/slots-py-nos"
+        "${LOW[@]}" python3 "$PY" slots --out "$out" --nos "$out-nos" "$@" > "$d/report.txt" 2>&1
+    else
+        rm -rf "$V/slots-rs" "$V/slots-rs-nos"
+        "${LOW[@]}" "$BIN" slots --out "$out" --nos "$out-nos" "$@" > "$d/report.txt" 2>&1
+    fi
+    echo $? > "$d/.exit"
+    { [ -d "$out" ] && sums "$out" | sed 's#  \./#  pack/#'; [ -d "$out-nos" ] && sums "$out-nos" | sed 's#  \./#  nos/#'; } \
+        > "$d/files.sums"
+    if [ "$tool" = py ]; then
+        rm -rf "$V/slots-py" "$V/slots-py-nos"; touch "$d/.done"
+    else
+        rm -rf "$V/slots-rs" "$V/slots-rs-nos"
+    fi
+}
+
+slot_runs() {           # <py | rs> [list]: with "list", only fill SLOTCASES with the names
+    local t="$1" only="${2:-}"
+    s() {
+        local name="$1"; shift
+        if [ -n "$only" ]; then SLOTCASES+=("$name"); else slots_made "$t" "$name" "$@"; fi
+    }
+    # banks moved, the widescreen patch put into a moved bank, a set written with the patch, a bank left alone,
+    # and the pack's own bank 4 patched in its slot (--widescreen 4 with no --slot 4)
+    s slots-write --pack "$PACK" --slot 1=bank:5 --slot 5=bank:1 --slot 3="$SETS/jojo.zip" --slot 6=bank:6 \
+        --widescreen 1,3,4 --write
+    # a pack with two files of one graphics SIMM (as the 2021-04-02 pack has): every game's graphics go into both
+    if [ "$TWO" = 1 ]; then
+        s slots-write-two-graphics-files --pack "$V/pack-two" --slot 1=bank:5 \
+            --slot 3="$SETS/sfiii3nr1.zip" --write
+    fi
+}
+
 fresh_copy() {          # <folder under target/verify>: a copy of the pack with no link into it
     local to="$1"
     case "$to" in "$V/pack-py" | "$V/pack-rs" | "$V/pack-py-src" | "$V/pack-rs-src") ;; *) echo "refusing $to" >&2; return 1 ;; esac
@@ -367,6 +455,29 @@ if [ ! -d "$V/bios-folder" ] && command -v unzip > /dev/null; then
     mkdir -p "$V/bios-folder"
     unzip -j -o -q "$SETS/sfiii3nr1.zip" '*.u2' -d "$V/bios-folder" || rm -rf "$V/bios-folder"
 fi
+# for the errors of slots and to-nos: a folder that looks like a pack by its one subfolder, a folder that holds a
+# NOS file already, and a pack whose first file is 5 bytes long (all of them empty of any game data)
+mkdir -p "$V/fake-pack/SIMM 1-2" "$V/nos-there" "$V/short-pack/SIMM 1-2/Standard SH2"
+[ -e "$V/nos-there/NOS10_Standard" ] || : > "$V/nos-there/NOS10_Standard"
+printf 'short' > "$V/short-pack/SIMM 1-2/Standard SH2/SIMM1_Jumper_U9_StandardSH2.bin"
+# a merged set with two revisions of 3rd Strike's program, for slots --rev: sfiii3.zip with each of its 990608
+# program chips written a second time under the name 990512 (the same bytes: only the choice of a revision is
+# tested). It holds game data, so it lives under target/verify only and is deleted again at the end.
+MERGED="$V/merged/sfiii3.zip"
+rm -f "$V/merged/sfiii3.zip"
+if [ -f "$SETS/sfiii3.zip" ]; then
+    mkdir -p "$V/merged"
+    "${LOW[@]}" python3 -c '
+import sys, zipfile
+src, out = sys.argv[1:3]
+with zipfile.ZipFile(src) as zi, zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zo:
+    for info in zi.infolist():
+        data = zi.read(info)
+        zo.writestr(info.filename, data)
+        if "(__990608)-simm1" in info.filename or "(__990608)-simm2" in info.filename:
+            zo.writestr(info.filename.replace("990608", "990512"), data)
+' "$SETS/sfiii3.zip" "$MERGED" || rm -f "$V/merged/sfiii3.zip"
+fi
 # the Standard images of the stock pack's banks (made with the Python tool, which only reads the pack)
 if [ $HAVE_PACK = 1 ]; then
     for b in 0 2 3 4 5 7; do
@@ -407,6 +518,15 @@ extras py
 if [ $HAVE_PACK = 1 ]; then
     if ! declare -f pack_steps | sha256sum | cmp -s - "$ST/py.done"; then pack_seq py; fi
     [ $RUST = 1 ] && pack_seq rs
+    # a copy of the pack with SIMM 5 in two files, as a source for slots (only read; deleted again below)
+    rm -rf "$V/pack-two"
+    "${LOW[@]}" cp -rL --reflink=auto "$PACK" "$V/pack-two" \
+        && mv "$V/pack-two/SIMM 3-6/SIMM5_Final.bin" "$V/pack-two/SIMM 3-6/SIMM5_Final_MakotoFIX.bin" \
+        && "${LOW[@]}" cp --reflink=auto "$V/pack-two/SIMM 3-6/SIMM5_Final_MakotoFIX.bin" "$V/pack-two/SIMM 3-6/SIMM5_Final_reTHIRD.bin" \
+        && TWO=1 || rm -rf "$V/pack-two"
+    slot_runs py
+    [ $RUST = 1 ] && slot_runs rs
+    rm -rf "$V/pack-two"
 fi
 [ $RUST = 1 ] || { echo "Python references are in $V/py"; exit 0; }
 
@@ -559,6 +679,33 @@ if [ $HAVE_PACK = 1 ]; then
             echo "$c: DIFFERS:$bad"; pfail=1
         fi
     done
+    # slots --write: the report, the exit code, and every file of the new pack and of its NOS files
+    echo "slots, a new pack made by each tool in a folder of its own:"
+    slot_runs py list
+    sfail=0
+    for c in "${SLOTCASES[@]}"; do
+        bad=""
+        pe="$(cat "$V/py/$c/.exit" 2>/dev/null)"; re="$(cat "$V/rs/$c/.exit" 2>/dev/null)"
+        [ "$pe" = 0 ] && [ "$re" = 0 ] || bad="$bad exit-code(python:${pe:-none},rust:${re:-none})"
+        # the two reports, with each tool's own folder names made the same (nothing else is changed)
+        if ! diff -q <(sed -e "s#$V/slots-py#NEWPACK#g" "$V/py/$c/report.txt" 2>/dev/null) \
+                     <(sed -e "s#$V/slots-rs#NEWPACK#g" "$V/rs/$c/report.txt" 2>/dev/null) > /dev/null \
+            || [ ! -f "$V/py/$c/report.txt" ] || [ ! -f "$V/rs/$c/report.txt" ]; then
+            bad="$bad report"
+        fi
+        n=$(wc -l < "$V/rs/$c/files.sums" 2>/dev/null)
+        [ -s "$V/py/$c/files.sums" ] && cmp -s "$V/py/$c/files.sums" "$V/rs/$c/files.sums" || bad="$bad files"
+        if [ -z "$bad" ]; then
+            echo "$c: identical (exit code $pe, report); the new pack and its NOS files are the same bytes ($n files)"
+        else
+            echo "$c: DIFFERS:$bad"; sfail=1; pfail=1
+        fi
+    done
+    if [ $sfail = 0 ]; then
+        echo "all ${#SLOTCASES[@]} new packs identical; they are deleted"
+    else
+        echo "SOME NEW PACKS DIFFER (see the reports and files.sums in $V/py and $V/rs)"
+    fi
     if cmp -s "$ST/pack-before.sums" "$ST/pack-after.sums"; then
         echo "the pack itself ($PACK): untouched, $nfiles files with the same SHA-256 before and after"
     else
@@ -571,4 +718,5 @@ if [ $HAVE_PACK = 1 ]; then
         echo "SOME PACK STEPS DIFFER (the Rust tool's copies are kept: $V/pack-rs, $V/pack-rs-src)"
     fi
 fi
+rm -f "$V/merged/sfiii3.zip"
 [ $fail = 0 ] && [ $xfail = 0 ] && [ $pfail = 0 ]

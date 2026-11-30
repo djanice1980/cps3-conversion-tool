@@ -1,13 +1,14 @@
-//! The window: five tabs that fill in the arguments of the same commands the command line runs
+//! The window: six tabs that fill in the arguments of the same commands the command line runs
 //! (`cps3table::table::cmd_table`, `cmd_convert`, `cmd_check`, `cps3table::pack::cmd_from_darksoft`,
 //! `cmd_to_darksoft`, `cmd_copy_bank`, `cps3table::widescreen::cmd_identify`, `cps3table::tomame::cmd_to_mame`,
-//! `cps3table::mame::cmd_mame`). The work runs on a background thread and its report lines arrive over a channel.
+//! `cps3table::mame::cmd_mame`, `cps3table::slots::cmd_slots`, `cmd_to_nos`, `cmd_pack_list`). The work runs on a background thread and its report lines arrive over a channel.
 
 use cps3table::mame::{MameArgs, cmd_mame};
 use cps3table::pack::{
     CopyBankArgs, FromDarksoftArgs, ToDarksoftArgs, cmd_copy_bank, cmd_from_darksoft, cmd_to_darksoft,
 };
-use cps3table::table::{CheckArgs, ConvertArgs, GAMES, TableArgs, cmd_check, cmd_convert, cmd_table};
+use cps3table::slots::{PackListArgs, SlotsArgs, ToNosArgs, cmd_pack_list, cmd_slots, cmd_to_nos};
+use cps3table::table::{CheckArgs, ConvertArgs, GAMES, TableArgs, cmd_check, cmd_convert, cmd_table, set_revisions};
 use cps3table::tomame::{ToMameArgs, cmd_to_mame};
 use cps3table::widescreen::{Identified, IdentifyArgs, cmd_identify};
 use eframe::egui;
@@ -137,6 +138,28 @@ source pack is only read.
 The variant field is for a pack that has several graphics files for one SIMM (2021-04-02: SIMM5_Final_MakotoFIX.bin \
 and SIMM5_Final_reTHIRD.bin): the text between \"Final\" and \".bin\", for example _MakotoFIX.
 
+SLOTS
+
+Slots makes a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack to start \
+from is only read: the new folder starts as a copy of it (or, without a pack, as eight empty banks), and each slot \
+you choose something for then gets that game. A bank of the pack is copied as it is: Standard SH2 program, Custom \
+SH2 program and graphics, byte for byte. A set or plain image of yours is written as the Darksoft pack tab writes \
+it, with Darksoft's changes and the sum bytes unless you untick them. \"widescreen\" puts the widescreen patch into \
+that slot, and can be ticked only where a patch fits; on a slot left \"as the pack has it\" it patches the pack's \
+own bank of that slot. For a bank of the pack its Standard program is taken as it is (Darksoft's changes as the \
+pack has them), patched and written again with a table of this tool. A pack with two files of one graphics SIMM \
+(2021-04-02) gets every game's graphics in both. A game works in any slot because each slot is a full bank of the \
+same address space. \"Show the plan\" writes nothing; \"Make the pack\" makes the new folder, which must be new \
+or empty: nothing is ever overwritten. The sets, the patches and the pack's files are all checked before the new \
+folder is made; if an error stops the run after that, the report says the folder is unfinished: delete it and \
+try again.
+
+cps3-nos files: the files of a cps3-nos kit (github.com/herzmx/cps3-nos; NOS10 to NOS60) from a Darksoft pack: \
+the same eight games in the same order, in that kit's byte order. Each program SIMM is written twice, as \
+NOS10_Standard / NOS20_Standard and NOS10_Custom / NOS20_Custom; you write the pair that fits the CPU of the \
+cartridge. This follows that project's description of its files and was checked against its own conversion \
+script; it has not been run on such a kit.
+
 MAME / MISTER
 
 The widescreen game for MAME and MiSTer makes the widescreen game for an emulator of the board with its real key: \
@@ -169,6 +192,7 @@ enum Tab {
     Convert,
     Check,
     Pack,
+    Slots,
     Mame,
 }
 
@@ -181,6 +205,8 @@ enum Job {
     CopyBank(CopyBankArgs),
     ToMame(ToMameArgs),
     Mame(MameArgs),
+    Slots(SlotsArgs),
+    ToNos(ToNosArgs),
 }
 
 enum Msg {
@@ -341,6 +367,148 @@ impl Recognition {
     }
 }
 
+/// What `pack-list` says about the pack of the Slots tab: asked again, on a thread of its own, whenever the
+/// folder changes.
+#[derive(Default)]
+struct PackInfo {
+    /// The folder the field holds now (None: none, or one that is not there).
+    wanted: Option<String>,
+    /// When `wanted` last changed.
+    changed: Option<Instant>,
+    /// The folder the banks below are of.
+    answered: Option<String>,
+    /// Per bank: what it holds, and whether a widescreen patch fits it. Empty when the pack could not be read.
+    banks: Vec<(String, bool)>,
+    /// Why the pack could not be read.
+    error: Option<String>,
+    /// The answer that is on its way.
+    rx: Option<mpsc::Receiver<PackAnswer>>,
+}
+
+/// (the folder, its banks or why they could not be read)
+type PackAnswer = (String, Result<Vec<(String, bool)>, String>);
+
+impl PackInfo {
+    /// Call on every frame with the folder the field holds. Starts `pack-list` when it has changed and stood for
+    /// a moment (and no job is running), and takes its answer in.
+    fn update(&mut self, want: Option<String>, busy: bool, ctx: &egui::Context) {
+        if want != self.wanted {
+            self.wanted = want;
+            self.changed = Some(Instant::now());
+        }
+        if let Some(rx) = &self.rx {
+            match rx.try_recv() {
+                Ok((pack, result)) => {
+                    self.rx = None;
+                    self.answered = Some(pack);
+                    match result {
+                        Ok(banks) => (self.banks, self.error) = (banks, None),
+                        Err(e) => (self.banks, self.error) = (Vec::new(), Some(e)),
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.rx = None;
+                    self.answered = self.wanted.clone();
+                    (self.banks, self.error) = (Vec::new(), Some("the pack could not be looked at".to_string()));
+                }
+            }
+        }
+        if self.rx.is_none()
+            && self.wanted != self.answered
+            && let Some(pack) = self.wanted.clone()
+        {
+            if busy || self.changed.is_some_and(|t| t.elapsed() < SETTLE) {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            } else {
+                let (tx, rx) = mpsc::channel();
+                self.rx = Some(rx);
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        cmd_pack_list(&PackListArgs { pack: pack.clone(), patches: None }, &mut |_: &str| {})
+                    }));
+                    let result = match result {
+                        Ok(r) => r,
+                        Err(p) => Err(format!("internal error: {}", panic_text(p))),
+                    };
+                    let _ = tx.send((pack, result));
+                    ctx.request_repaint();
+                });
+            }
+        }
+    }
+
+    /// The banks shown are those of the folder the field holds now.
+    fn current(&self) -> bool {
+        self.wanted.is_some() && self.wanted == self.answered
+    }
+}
+
+/// A set (or plain image) added in the Slots tab, and what the tool recognizes it as.
+#[derive(Default)]
+struct OwnSet {
+    path: String,
+    rec: Recognition,
+    /// The revisions of its program, when it is a merged set that holds several (as `read_set` names them).
+    revs: Vec<String>,
+    /// The one the user picked; nothing is picked for them.
+    rev: Option<String>,
+}
+
+/// How a revision name of a merged set is shown.
+fn revision_label(name: &str) -> &str {
+    if name.is_empty() { "the chips with no revision in their names" } else { name }
+}
+
+impl OwnSet {
+    /// The file name, for the lists.
+    fn name(&self) -> String {
+        Path::new(&self.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| self.path.clone())
+    }
+
+    /// The --rev text that picks the chosen revision: its name, which no other name holds; for the chips with no
+    /// revision in their names a text that no named revision holds ("()"), so `read_set` falls back to them.
+    fn rev_text(&self) -> Option<String> {
+        self.rev.as_ref().map(|r| if r.is_empty() { "()".to_string() } else { r.clone() })
+    }
+
+    /// What the tool recognizes it as, in one line.
+    fn what(&self) -> String {
+        if !self.revs.is_empty() && self.rev.is_none() {
+            return "holds several revisions: choose one".to_string();
+        }
+        if !self.rec.current() {
+            return if Path::new(&self.path).exists() { "looking at the program" } else { "no such file or folder" }
+                .to_string();
+        }
+        match self.rec.lines.first() {
+            Some(line) => line.strip_prefix("recognized: ").unwrap_or(line).to_string(),
+            None => "nothing known".to_string(),
+        }
+    }
+
+    /// The line that says whether a widescreen patch fits.
+    fn patch_line(&self) -> Option<&str> {
+        if !self.rec.current() {
+            return None;
+        }
+        self.rec.lines.iter().map(String::as_str).find(|l| l.starts_with("widescreen patch: "))
+    }
+}
+
+/// What goes into a slot of the new pack.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+enum SlotChoice {
+    /// As the pack has it, or empty when there is no pack.
+    #[default]
+    Keep,
+    /// A bank of the pack.
+    Bank(usize),
+    /// One of the sets added, by its path.
+    Set(String),
+}
+
 #[derive(Default)]
 struct App {
     tab: Tab,
@@ -421,6 +589,24 @@ struct App {
     km_bios: String,
     km_gfx: String,
     km_out: String,
+    // Slots: a new pack, slot by slot
+    sl_pack: String,
+    sl_info: PackInfo,
+    sl_sets: Vec<OwnSet>,
+    /// The path typed into the field next to "Add".
+    sl_add: String,
+    sl_slots: [SlotChoice; 8],
+    sl_wide: [bool; 8],
+    /// Darksoft's changes for his BIOS: on when the program starts.
+    sl_ultrabios: bool,
+    /// The sum bytes for the test menu's SIMM check: on when the program starts.
+    sl_sums: bool,
+    sl_out: String,
+    sl_nos_on: bool,
+    sl_nos: String,
+    // Slots: the cps3-nos files of a pack
+    tn_pack: String,
+    tn_out: String,
     // the job and its report
     log: String,
     rx: Option<mpsc::Receiver<Msg>>,
@@ -571,7 +757,7 @@ impl App {
     /// The window as it starts: in the Darksoft pack tab, Darksoft's changes and the sum bytes are on, as they
     /// are on the command line; writing into the pack is off.
     fn new() -> Self {
-        App { td_ultrabios: true, td_sums: true, ..Default::default() }
+        App { td_ultrabios: true, td_sums: true, sl_ultrabios: true, sl_sums: true, ..Default::default() }
     }
 
     fn running(&self) -> bool {
@@ -607,6 +793,8 @@ impl App {
                 Job::CopyBank(a) => cmd_copy_bank(a, &mut log),
                 Job::ToMame(a) => cmd_to_mame(a, &mut log),
                 Job::Mame(a) => cmd_mame(a, &mut log),
+                Job::Slots(a) => cmd_slots(a, &mut log),
+                Job::ToNos(a) => cmd_to_nos(a, &mut log),
             }));
             let result = match result {
                 Ok(r) => r,
@@ -1011,11 +1199,12 @@ impl App {
         if self.run_button_named(ui, label, ready, "choose a source and the pack folder first") {
             let job = Job::ToDarksoft(ToDarksoftArgs {
                 source: self.td_source.trim().to_string(),
+                image: None,
                 pack: self.td_pack.trim().to_string(),
                 bank: self.td_bank as i64,
                 game: game_name(self.td_game),
                 rev: given(&self.td_rev),
-                ultrabios: self.td_ultrabios,
+                ultrabios: Some(self.td_ultrabios),
                 sums: self.td_sums,
                 simm1_darksoft: self.td_simm1_darksoft,
                 widescreen: self.td_widescreen,
@@ -1118,6 +1307,318 @@ impl App {
                 write: self.cb_write,
             });
             self.cb_write = false;
+            self.start(job, ctx);
+        }
+    }
+}
+
+impl App {
+    /// The folder of the Slots tab's pack field, when it is a folder that is there.
+    fn slots_pack(&self) -> Option<String> {
+        given(&self.sl_pack).filter(|p| Path::new(p).is_dir())
+    }
+
+    /// Whether a widescreen patch fits what a slot is to get.
+    /// Whether a widescreen patch fits what slot `n` is to get: "as the pack has it" is the pack's own bank `n`
+    /// (nothing without a pack).
+    fn slot_fits(&self, n: usize, choice: &SlotChoice) -> bool {
+        let bank = |k: usize| self.sl_info.current() && self.sl_info.banks.get(k).is_some_and(|b| b.1);
+        match choice {
+            SlotChoice::Keep => self.slots_pack().is_some() && bank(n),
+            SlotChoice::Bank(k) => bank(*k),
+            SlotChoice::Set(path) => self.sl_sets.iter().any(|s| s.path == *path && s.rec.current() && s.rec.fits),
+        }
+    }
+
+    /// The arguments of `slots` for what the tab holds.
+    fn slots_args(&self, write: bool) -> SlotsArgs {
+        let mut slot = Vec::new();
+        let mut wide = Vec::new();
+        let mut rev = Vec::new();
+        for (n, choice) in self.sl_slots.iter().enumerate() {
+            // "as the pack has it" with widescreen: --widescreen N alone, which patches the pack's own bank N
+            match choice {
+                SlotChoice::Keep if !self.sl_wide[n] || given(&self.sl_pack).is_none() => continue,
+                SlotChoice::Keep => {}
+                SlotChoice::Bank(k) => slot.push(format!("{n}=bank:{k}")),
+                SlotChoice::Set(path) => {
+                    slot.push(format!("{n}={path}"));
+                    // the revision picked for a merged set, for each slot that uses it
+                    if let Some(r) = self.sl_sets.iter().find(|s| s.path == *path).and_then(OwnSet::rev_text) {
+                        rev.push(format!("{n}={r}"));
+                    }
+                }
+            }
+            if self.sl_wide[n] {
+                wide.push(n.to_string());
+            }
+        }
+        SlotsArgs {
+            out: self.sl_out.trim().to_string(),
+            pack: given(&self.sl_pack),
+            slot,
+            rev,
+            widescreen: if wide.is_empty() { None } else { Some(wide.join(",")) },
+            ultrabios: self.sl_ultrabios,
+            sums: self.sl_sums,
+            nos: if self.sl_nos_on { given(&self.sl_nos) } else { None },
+            write,
+            ..Default::default()
+        }
+    }
+
+    /// Add a set to the list of the Slots tab (once).
+    fn add_set(&mut self, path: &str) {
+        let path = path.trim();
+        if !path.is_empty() && !self.sl_sets.iter().any(|s| s.path == path) {
+            let revs = set_revisions(path);
+            self.sl_sets.push(OwnSet { path: path.to_string(), revs, ..Default::default() });
+        }
+    }
+
+    fn tab_slots(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // what the pack holds and what the sets are: looked at one after the other, and not while a job runs
+        let busy = self.running();
+        let pack = self.slots_pack();
+        self.sl_info.update(pack.clone(), busy, ctx);
+        let mut looking = busy || self.sl_info.rx.is_some();
+        let ultrabios = Some(self.sl_ultrabios);
+        for set in &mut self.sl_sets {
+            // a merged set is looked at once a revision is picked
+            let want = if set.revs.is_empty() || set.rev.is_some() {
+                question(&set.path, &set.rev_text().unwrap_or_default(), 0, ultrabios)
+            } else {
+                None
+            };
+            set.rec.update(want, looking, ctx);
+            looking = looking || set.rec.rx.is_some();
+        }
+        // a choice that is no longer there goes back to the first one
+        let banks = if self.sl_info.current() { self.sl_info.banks.len() } else { 0 };
+        for n in 0..8 {
+            let gone = match &self.sl_slots[n] {
+                SlotChoice::Keep => false,
+                SlotChoice::Bank(k) => pack.is_none() || (self.sl_info.current() && *k >= banks),
+                SlotChoice::Set(path) => !self.sl_sets.iter().any(|s| s.path == *path),
+            };
+            if gone {
+                self.sl_slots[n] = SlotChoice::Keep;
+            }
+            if self.sl_wide[n] && !self.slot_fits(n, &self.sl_slots[n]) {
+                let waiting = match &self.sl_slots[n] {
+                    SlotChoice::Keep | SlotChoice::Bank(_) => pack.is_some() && !self.sl_info.current(),
+                    SlotChoice::Set(path) => self.sl_sets.iter().any(|s| s.path == *path && !s.rec.current()),
+                };
+                if !waiting {
+                    self.sl_wide[n] = false;
+                }
+            }
+        }
+
+        ui.heading("A new pack, slot by slot");
+        ui.label(
+            "Makes a NEW pack folder with the game of your choice in each of the eight slots (banks). A game works in \
+             any slot, because each slot is a full bank of the same address space. Nothing is overwritten: the pack \
+             you start from is only read, and the new folder must be new or empty.",
+        );
+        ui.add_space(4.0);
+        egui::Grid::new("sl_pack").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label("Pack to start from (only read)");
+            path_field(ui, &mut self.sl_pack, "empty: no pack, and slots that are not filled stay empty");
+            if ui.button("Choose…").clicked() {
+                pick_folder("Choose the pack to start from (it is only read)", &mut self.sl_pack);
+            }
+            ui.end_row();
+        });
+        if given(&self.sl_pack).is_none() {
+            ui.weak("Without a pack, the new pack starts as eight empty banks.");
+        } else if pack.is_none() {
+            ui.weak("No such folder.");
+        } else if !self.sl_info.current() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("looking at the pack");
+            });
+        } else if let Some(e) = &self.sl_info.error {
+            ui.label(e);
+        } else {
+            ui.weak("The pack's banks are in the lists below.");
+        }
+
+        ui.add_space(8.0);
+        ui.strong("Your own sets");
+        let mut remove: Option<usize> = None;
+        egui::Grid::new("sl_sets").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
+            for (k, set) in self.sl_sets.iter_mut().enumerate() {
+                if ui.button("Remove").clicked() {
+                    remove = Some(k);
+                }
+                ui.vertical(|ui| {
+                    ui.label(format!("{}: {}", set.name(), set.what()));
+                    if !set.revs.is_empty() {
+                        ui.horizontal(|ui| {
+                            ui.label("revision:");
+                            let shown = set.rev.as_deref().map(revision_label).unwrap_or("choose one").to_string();
+                            egui::ComboBox::from_id_salt(("sl_rev", k)).selected_text(shown).show_ui(ui, |ui| {
+                                for r in &set.revs {
+                                    ui.selectable_value(&mut set.rev, Some(r.clone()), revision_label(r));
+                                }
+                            });
+                        });
+                    }
+                    if let Some(line) = set.patch_line() {
+                        ui.weak(line);
+                    }
+                });
+                ui.end_row();
+            }
+        });
+        if let Some(k) = remove {
+            self.sl_sets.remove(k);
+        }
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.sl_add)
+                    .hint_text("a set (.zip or folder) or a plain program image")
+                    .desired_width(FIELD)
+                    .min_size(egui::vec2(FIELD, 0.0)),
+            );
+            if ui.add_enabled(!self.sl_add.trim().is_empty(), egui::Button::new("Add")).clicked() {
+                let path = std::mem::take(&mut self.sl_add);
+                self.add_set(&path);
+            }
+            if ui.button("Add a set…").clicked() {
+                let mut path = String::new();
+                pick_file("Choose a MAME set (.zip) or a plain program image", &mut path, None);
+                self.add_set(&path);
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.strong("What goes into each slot");
+        // the entries of every list: the first one, the banks of the pack, the sets
+        let mut entries: Vec<(SlotChoice, String)> =
+            vec![(SlotChoice::Keep, if pack.is_some() { "as the pack has it" } else { "empty" }.to_string())];
+        if self.sl_info.current() {
+            // the line of pack-list
+            for (k, (text, fits)) in self.sl_info.banks.iter().enumerate() {
+                let fits = if *fits { "; a widescreen patch fits" } else { "" };
+                entries.push((SlotChoice::Bank(k), format!("bank {k}: {text}{fits}")));
+            }
+        }
+        for set in &self.sl_sets {
+            entries.push((SlotChoice::Set(set.path.clone()), format!("{}: {}", set.name(), set.what())));
+        }
+        let fits: Vec<bool> = (0..8).map(|n| self.slot_fits(n, &self.sl_slots[n])).collect();
+        egui::Grid::new("sl_slots").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+            for n in 0..8 {
+                ui.label(format!("Slot {n}"));
+                let shown = entries
+                    .iter()
+                    .find(|(c, _)| *c == self.sl_slots[n])
+                    .map(|(_, text)| text.clone())
+                    .unwrap_or_else(|| "looking at the pack".to_string());
+                egui::ComboBox::from_id_salt(("sl_slot", n))
+                    .width(FIELD + 110.0)
+                    .height(420.0)
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        for (choice, text) in &entries {
+                            ui.selectable_value(&mut self.sl_slots[n], choice.clone(), text);
+                        }
+                    });
+                ui.add_enabled(fits[n], egui::Checkbox::new(&mut self.sl_wide[n], "widescreen")).on_disabled_hover_text(
+                    "Only when a widescreen patch fits what this slot gets: a bank of the pack that the list says a \
+                     patch fits (for \"as the pack has it\", the pack's own bank of this slot), or a set a patch fits.",
+                );
+                ui.end_row();
+            }
+        });
+
+        ui.add_space(6.0);
+        ui.checkbox(
+            &mut self.sl_ultrabios,
+            "Darksoft's changes for his BIOS (region from his menu, cart ID, Red Earth's CD check)",
+        )
+        .on_hover_text("For the sets and images written. On unless you untick it.");
+        ui.checkbox(&mut self.sl_sums, "sum bytes for the test menu's SIMM check")
+            .on_hover_text("For the sets and images written. On unless you untick it.");
+        ui.add_space(4.0);
+        egui::Grid::new("sl_out").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label("New pack folder");
+            path_field(ui, &mut self.sl_out, "a new or empty folder: the pack is made there");
+            if ui.button("Choose…").clicked() {
+                pick_folder("Choose a new or empty folder for the new pack", &mut self.sl_out);
+            }
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.sl_nos_on, "also write the cps3-nos files (NOS10 to NOS60) into");
+            ui.add_enabled(
+                self.sl_nos_on,
+                egui::TextEdit::singleline(&mut self.sl_nos)
+                    .hint_text("a folder for the NOS files")
+                    .desired_width(360.0),
+            );
+            if ui.add_enabled(self.sl_nos_on, egui::Button::new("Choose…")).clicked() {
+                pick_folder("Choose a folder for the cps3-nos files", &mut self.sl_nos);
+            }
+        });
+        ui.add_space(6.0);
+        let ready = !self.sl_out.trim().is_empty() && !busy;
+        let mut run: Option<bool> = None;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(ready, egui::Button::new("Show the plan")).clicked() {
+                run = Some(false);
+            }
+            if ui.add_enabled(ready, egui::Button::new("Make the pack")).clicked() {
+                run = Some(true);
+            }
+            if busy {
+                ui.spinner();
+                let secs = self.started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+                ui.label(format!("working ({secs} s); copying a pack and writing a game take a while"));
+            } else if self.sl_out.trim().is_empty() {
+                ui.weak("choose the new pack folder first");
+            }
+        });
+        if let Some(write) = run {
+            let job = Job::Slots(self.slots_args(write));
+            self.start(job, ctx);
+        }
+
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(6.0);
+        ui.heading("cps3-nos files from a pack");
+        ui.label(
+            "Writes the files of a cps3-nos kit (NOS10 to NOS60) from a Darksoft pack: the same eight games in the same \
+             order, in that kit's byte order. The program SIMMs come out twice, as _Standard and as _Custom; write the \
+             pair that fits the CPU of the cartridge. The pack is only read, and nothing is overwritten. The files \
+             were checked against that project's own converter; they have not been run on such a kit.",
+        );
+        ui.add_space(4.0);
+        egui::Grid::new("tn").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label("Pack folder");
+            path_field(ui, &mut self.tn_pack, "the folder that holds \"SIMM 1-2\" and \"SIMM 3-6\"");
+            if ui.button("Choose…").clicked() {
+                pick_folder("Choose the pack folder", &mut self.tn_pack);
+            }
+            ui.end_row();
+
+            ui.label("Output folder");
+            path_field(ui, &mut self.tn_out, "where the NOS files go");
+            if ui.button("Choose…").clicked() {
+                pick_folder("Choose a folder for the cps3-nos files", &mut self.tn_out);
+            }
+            ui.end_row();
+        });
+        ui.add_space(6.0);
+        let ready = !self.tn_pack.trim().is_empty() && !self.tn_out.trim().is_empty();
+        if self.run_button_named(ui, "Write the NOS files", ready, "choose the pack folder and an output folder first")
+        {
+            let job =
+                Job::ToNos(ToNosArgs { pack: self.tn_pack.trim().to_string(), out: self.tn_out.trim().to_string() });
             self.start(job, ctx);
         }
     }
@@ -1296,6 +1797,7 @@ impl eframe::App for App {
                 ui.selectable_value(&mut self.tab, Tab::Convert, "Convert");
                 ui.selectable_value(&mut self.tab, Tab::Check, "Check");
                 ui.selectable_value(&mut self.tab, Tab::Pack, "Darksoft pack");
+                ui.selectable_value(&mut self.tab, Tab::Slots, "Slots");
                 ui.selectable_value(&mut self.tab, Tab::Mame, "MAME / MiSTer");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("About / how it works").clicked() {
@@ -1335,6 +1837,7 @@ impl eframe::App for App {
                 Tab::Convert => self.tab_convert(ui, &ctx),
                 Tab::Check => self.tab_check(ui, &ctx),
                 Tab::Pack => self.tab_pack(ui, &ctx),
+                Tab::Slots => self.tab_slots(ui, &ctx),
                 Tab::Mame => self.tab_mame(ui, &ctx),
             });
         });
@@ -1397,6 +1900,55 @@ mod tests {
         assert!(!app.set_widescreen && !app.td_widescreen && !app.td_simm1_darksoft);
         // Darksoft's changes and the sum bytes are on, as on the command line; not so in the first tab
         assert!(app.td_ultrabios && app.td_sums && !app.set_ultrabios);
+        assert!(app.sl_ultrabios && app.sl_sums && !app.sl_nos_on);
+    }
+
+    #[test]
+    fn the_slots_tab_makes_the_arguments_of_slots() {
+        let mut app = App::new();
+        app.sl_pack = " /packs/mine ".to_string();
+        app.sl_out = " /packs/new ".to_string();
+        app.sl_nos = "/packs/nos".to_string();
+        app.add_set(" /sets/jojo.zip ");
+        app.add_set("/sets/jojo.zip"); // a set is in the list once
+        assert_eq!(app.sl_sets.len(), 1);
+        assert_eq!(app.sl_sets[0].name(), "jojo.zip");
+        app.sl_slots[1] = SlotChoice::Bank(5);
+        app.sl_slots[3] = SlotChoice::Set("/sets/jojo.zip".to_string());
+        app.sl_wide[1] = true;
+        app.sl_wide[2] = true; // "as the pack has it" with widescreen: the pack's own bank 2, patched (no --slot 2)
+        let a = app.slots_args(false);
+        assert_eq!(a.out, "/packs/new");
+        assert_eq!(a.pack.as_deref(), Some("/packs/mine"));
+        assert_eq!(a.slot, vec!["1=bank:5".to_string(), "3=/sets/jojo.zip".to_string()]);
+        assert_eq!(a.widescreen.as_deref(), Some("1,2"));
+        // without a pack that slot is empty and gets nothing
+        app.sl_pack.clear();
+        assert_eq!(app.slots_args(false).widescreen.as_deref(), Some("1"));
+        app.sl_pack = "/packs/mine".to_string();
+        app.sl_wide[2] = false;
+        assert!(a.ultrabios && a.sums && !a.write && a.nos.is_none() && a.game.is_empty() && a.rev.is_empty());
+        // a merged set: the revision picked goes with every slot that uses it; none picked, none passed
+        app.sl_sets[0].revs = vec!["(__990512)".to_string(), "(__990608)".to_string()];
+        assert_eq!(app.sl_sets[0].what(), "holds several revisions: choose one");
+        app.sl_slots[5] = SlotChoice::Set("/sets/jojo.zip".to_string());
+        assert!(app.slots_args(false).rev.is_empty());
+        app.sl_sets[0].rev = Some("(__990608)".to_string());
+        assert_eq!(app.slots_args(false).rev, vec!["3=(__990608)".to_string(), "5=(__990608)".to_string()]);
+        app.sl_sets[0].rev = Some(String::new());
+        assert_eq!(app.sl_sets[0].rev_text().as_deref(), Some("()"));
+        app.sl_sets[0].revs.clear();
+        app.sl_sets[0].rev = None;
+        app.sl_slots[5] = SlotChoice::Keep;
+        // the NOS folder counts only with its box ticked; "Make the pack" is the same with write
+        app.sl_nos_on = true;
+        app.sl_wide[1] = false;
+        let a = app.slots_args(true);
+        assert!(a.write && a.widescreen.is_none());
+        assert_eq!(a.nos.as_deref(), Some("/packs/nos"));
+        // nothing fits while nothing is known about the pack or the set
+        assert!(!app.slot_fits(2, &SlotChoice::Keep) && !app.slot_fits(1, &SlotChoice::Bank(5)));
+        assert!(!app.slot_fits(3, &SlotChoice::Set("/sets/jojo.zip".to_string())));
     }
 
     #[test]
