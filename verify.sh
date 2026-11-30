@@ -17,7 +17,8 @@
 #   hints-*      one convert --to custom with --entry, --code and --data
 #   standard-*   convert --to standard on every Custom image the Python tool wrote for custom-*
 # and, as extras (the commands that write no table, a set given as a folder, and the errors):
-#   check-*, mame-*, folder-*, fromdarksoft-*, identify-*, tomame-*, packlist, slots-dryrun-*, error-*
+#   check-*, mame-*, folder-*, fromdarksoft-*, identify-*, tomame-* (from a set and from a bank of the pack),
+#   packlist, slots-dryrun-*, error-*
 # (a .zip that a case writes is compared member by member: names in order, contents, the fixed date)
 # and the commands that write into a Darksoft pack:
 #   todarksoft-*, copybank-*
@@ -277,6 +278,26 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
     x error-tomame-sfiii2n to-mame "$SETS/sfiii2n.zip" --mister --out @OUT@
     if [ -d "$V/sets/sfiii3" ]; then
         x error-tomame-folder-no-gfx to-mame "$V/sets/sfiii3" --out @OUT@
+    fi
+    # to-mame --format, and from a bank of a pack (Darksoft's changes taken out; the BIOS from a set)
+    x tomame-sfiii3nr1-format-mister to-mame "$SETS/sfiii3nr1.zip" --format mister --out @OUT@
+    x tomame-jojoba-format-both to-mame "$SETS/jojoba.zip" --format both --out @OUT@
+    x error-tomame-mister-and-format to-mame "$SETS/sfiii3nr1.zip" --mister --format mame --out @OUT@
+    x error-tomame-bank-on-set to-mame "$SETS/sfiii3nr1.zip" --bank 3 --out @OUT@
+    x error-check-size check "$HERE/LICENSE" "$HERE/LICENSE"
+    if [ $HAVE_PACK = 1 ]; then
+        x tomame-pack-bank5-both to-mame "$PACK" --bank 5 --format both --bios "$SETS/sfiii3nr1.zip" --out @OUT@
+        x tomame-pack-bank6 to-mame "$PACK" --bank 6 --bios "$SETS/sfiii3nr1.zip" --out @OUT@
+        x tomame-pack-bank3 to-mame "$PACK" --bank 3 --out @OUT@
+        x tomame-pack-bank4 to-mame "$PACK" --bank 4 --out @OUT@
+        x error-tomame-pack-bank0-no-bios to-mame "$PACK" --bank 0 --out @OUT@
+        x error-tomame-pack-bank1 to-mame "$PACK" --bank 1 --out @OUT@
+        x error-tomame-pack-bank2 to-mame "$PACK" --bank 2 --out @OUT@
+        x error-tomame-pack-no-bank to-mame "$PACK" --out @OUT@
+        x error-tomame-pack-game to-mame "$PACK" --bank 5 --game sfiii3 --out @OUT@
+        x error-tomame-pack-mister-no-bios to-mame "$PACK" --bank 5 --format mister --out @OUT@
+        x error-check-pack-file check "$PACK/SIMM 1-2/Standard SH2/SIMM1_Jumper_U9_StandardSH2.bin" \
+            "$PACK/SIMM 1-2/Custom SH2/SIMM1_Jumper_U9_CustomSH2.bin"
     fi
 }
 

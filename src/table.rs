@@ -845,6 +845,21 @@ pub fn cmd_check(a: &CheckArgs, log: Log) -> Result<(), String> {
         let root = Path::new(pack).join("SIMM 1-2");
         (darksoft::read_program_bank(&root, bank, "Standard")?, darksoft::read_program_bank(&root, bank, "Custom")?)
     } else if a.images.len() == 2 {
+        const SIMM: u64 = 0x80_0000;
+        for p in &a.images {
+            let size = std::fs::metadata(p).map_err(|e| format!("{p}: {e}"))?.len();
+            if size != SIMM && size != 2 * SIMM {
+                return Err(format!(
+                    "{p}: {size} bytes; a program image is 8 MB (one SIMM) or 16 MB (two){}",
+                    if size == 4 * SIMM {
+                        ". This looks like a file of a Darksoft pack, which holds half of every word of eight games: \
+                         give the pack folder and a bank instead (--pack DIR --bank N)"
+                    } else {
+                        ""
+                    }
+                ));
+            }
+        }
         (read_file(&a.images[0])?, read_file(&a.images[1])?)
     } else {
         return Err("check: give a Standard and a Custom image, or --pack and --bank".to_string());

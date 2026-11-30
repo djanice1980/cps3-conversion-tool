@@ -6,9 +6,15 @@ MiSTer core. On the way it can put in the widescreen patch of the
 [CPS-3 widescreen project](https://github.com/djanice1980/CPS3-widescreen), and it corrects the mistakes found
 in the instruction tables of Darksoft's Custom SH2 files. It can also make a new pack with the game of your
 choice in each of the eight slots, and write the files of a cps3-nos kit from a pack. One program with a window
-(six tabs) and a command line; the program file is called `cps3table`.
+and a command line; the program file is called `cps3table`.
 
-![The window with an official set loaded](docs/img/01-set-recognized.png)
+The window has three tabs for the jobs most people come for: **Build a pack** (a new Darksoft pack, the game of
+your choice in each slot, with widescreen), **MAME / MiSTer** (the widescreen game for MAME or the MiSTer, from
+your MAME set or from a bank of a Darksoft pack) and **cps3-nos** (the files of a cps3-nos kit from a pack). The
+tab **Advanced** holds the tools for people who make or check Custom SH2 program files: the instruction table,
+converting a program file, checking one, editing a pack in place, taking a bank apart, and MAME's key-0 test.
+
+![Build a pack after a run](docs/img/01-build-a-pack.png)
 
 Start with [Common jobs, step by step](#common-jobs-step-by-step) if you came to get something done.
 
@@ -144,9 +150,10 @@ and the tool writes both in the same run. Which ones you flash depends on your b
 CPS-3 widescreen project does all eight banks from your Darksoft pack with one button ([README, "The app"](https://github.com/djanice1980/CPS3-widescreen#the-app)).
 The steps below do the same game by game, and can start from your own official sets.
 
-**One game, in the window:**
+**One game, in the window:** the tab **Build a pack** does this too, and more safely, as it writes a new pack
+folder (job 6). The steps here change a copy of your pack in place.
 
-1. Open the tab **Darksoft pack** and go to its part **Set or program into a bank**.
+1. Open the tab **Advanced**, then **Edit a pack in place**, and go to its part **Set or program into a bank**.
 2. **Source:** choose your set of the game (the `.zip`). Below the field the tool says what it recognized and
    whether a widescreen patch fits.
 3. Tick **Apply the widescreen patch**.
@@ -155,10 +162,13 @@ The steps below do the same game by game, and can start from your own official s
    UltraBIOS menu.
 6. Leave **sum bytes for the test menu's SIMM check** ticked, and **SIMM 1's sum byte** on "as the SIMM check
    expects".
-7. Tick **really write into the pack (it must be a copy)** and press **Run and write into the pack**. The
+7. If your pack has two SIMM 5 files (the 2021-04-02 pack has `SIMM5_Final_MakotoFIX.bin` and
+   `SIMM5_Final_reTHIRD.bin`), write under **SIMM 5 variant** which one gets the game's graphics: the text
+   between "Final" and ".bin", for example `_reTHIRD`. Otherwise the run stops and says so.
+8. Tick **really write into the pack (it must be a copy)** and press **Run and write into the pack**. The
    report at the bottom ends with "bank N of ... written".
 
-![The Darksoft pack tab after a run](docs/img/02-pack-widescreen.png)
+![Edit a pack in place after a run](docs/img/03-pack-edit.png)
 
 **One game, as a command:**
 
@@ -166,7 +176,8 @@ The steps below do the same game by game, and can start from your own official s
 ./cps3table to-darksoft <your set>.zip --pack "<copy of the pack>" --bank <bank> --widescreen --write
 ```
 
-For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics.
+For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics. For a pack with two SIMM 5 files add
+`--gfx-variant <the text between "Final" and ".bin">`, as in step 7.
 
 **Without an official set**, take the program out of the pack itself and put it back patched. Two commands per
 bank; the `--game` name is in the table:
@@ -179,8 +190,7 @@ bank; the `--game` name is in the table:
 ./cps3table to-darksoft banks/bank<bank>-standard.bin --game <name> --pack "<copy of the pack>" --bank <bank> --widescreen --no-gfx --write
 ```
 
-In the window: the first is the part **Bank to MAME set** of the Darksoft pack tab, the second is the same
-steps as above with `banks/bank<bank>-standard.bin` as the **Source**, the game picked under **Game**, and
+In the window: the first is **Advanced**, **Take a bank apart**, the second is the same steps as above with `banks/bank<bank>-standard.bin` as the **Source**, the game picked under **Game**, and
 **leave the bank's graphics as they are** ticked.
 
 **Bank 2, 2nd Impact,** gets no widescreen patch, but its Standard SH2 file has a fix (348 instructions that
@@ -247,12 +257,13 @@ set" was run.
 If you worked on a copy, your original pack is still Darksoft's own, and the simplest way back is to flash the
 original. To turn a changed pack back into his, copy his banks over it.
 
-**In the window:** tab **Darksoft pack**, part **Copy a bank from another pack** (scroll down). **Source pack
-folder:** your untouched original. **Target pack (a copy):** the pack you changed. **Bank:** "all eight banks"
-(or just one). Press Run once with the write box unticked: the report says for every bank how many bytes
-differ. Then tick **really write into the target pack** and press Run again.
+**In the window:** tab **Advanced**, **Edit a pack in place**, part **Copy a bank from another pack** (scroll
+down). **Source pack folder:** your untouched original. **Target pack (a copy):** the pack you changed.
+**Bank:** "all eight banks" (or just one). For a pack with two SIMM 5 files, write one of them under **SIMM 5
+variant** (for example `_reTHIRD`). Press Run once with the write box unticked: the report says for every bank
+how many bytes differ. Then tick **really write into the target pack** and press Run again.
 
-![Copying all eight banks back, dry run](docs/img/03-copy-bank.png)
+![Copying all eight banks back, dry run](docs/img/04-copy-bank.png)
 
 **As a command:**
 
@@ -260,7 +271,9 @@ differ. Then tick **really write into the target pack** and press Run again.
 ./cps3table copy-bank "<original pack>" --pack "<the pack you changed>" --bank all --write
 ```
 
-Without `--write` it only reports. `--bank 5` instead of `--bank all` puts back one game. Afterwards a second
+Without `--write` it only reports. `--bank 5` instead of `--bank all` puts back one game. A pack with two SIMM 5
+files needs `--gfx-variant` (window: **SIMM 5 variant**), and one run copies that one SIMM 5 file: run it once
+for each, or add `--no-gfx` when you only changed programs. Afterwards a second
 run without `--write` says "the bank holds it already" for every part: the pack is his again, byte for byte.
 [Section 9](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md#9-darksofts-own-versions-going-back-to-them-and-making-them-again) has more, including how to
 make his Standard SH2 file from an official set.
@@ -271,21 +284,41 @@ both program kinds and all four graphics SIMMs were identical to the stock pack.
 ### Job 4: MiSTer files, widescreen, without the UltraBIOS region change
 
 A MiSTer runs the game with the official BIOS, and Darksoft's region change reads memory that only his BIOS
-fills. So this job starts from your official set and does not make his changes: the region stays where the
-official game reads it, and the core's "BIOS region" setting works as for the unpatched game. (Jotego's jtcps3
-core decrypts the program with the game's key, as MAME does, so it takes neither the Standard nor the Custom
-file of a pack, but the set in its original encrypted form. The tool writes that.)
+fills. So this job does not make his changes: the region stays where the official game reads it, and the core's
+"BIOS region" setting works as for the unpatched game. (Jotego's jtcps3 core decrypts the program with the
+game's key, as MAME does, so it takes neither the Standard nor the Custom file of a pack, but the set in its
+original encrypted form. The tool writes that.)
 
-**In the window:** tab **MAME / MiSTer**, first part. **Set:** your set of the game. **Output folder:** any
-new folder. Tick **also write the MiSTer files**. Press **Run**.
+The game comes from your MAME set of it, or from a bank of a Darksoft pack. From a pack, the tool first takes
+Darksoft's changes for his BIOS out again (the region and no-CD reads, his revision changes, the cart ID, the
+SIMM sum bytes), so the program is the official one, plus the widescreen patch. The cart ID matters: the
+official BIOS compares the game code in it with its own and shows "There is not enough memory installed on the
+PCB" when they differ, and Darksoft sets the 3rd Strike code in every bank. The MiSTer files need the game's NO CD
+BIOS chip, and a pack has none, so name a MAME set of yours that has it.
 
-![The MAME / MiSTer tab after a run](docs/img/04-mame-mister.png)
+**In the window:** tab **MAME / MiSTer**.
 
-**As a command:**
+1. **Take the game from:** "a MAME set" (then **Set:** your set of the game) or "a bank of a Darksoft pack"
+   (then **Pack folder:** the pack, which is only read, and **Bank:** the game; the list says what each bank
+   holds).
+2. **Set with the BIOS chip:** empty for a MAME set that holds the chip; for a pack, a MAME set of yours with
+   the game's NO CD BIOS chip.
+3. **Output folder:** any new folder.
+4. **Write:** "MiSTer" or "both" (MAME and MiSTer). Press **Run**.
+
+![The MAME / MiSTer tab, from a bank of a pack, after a run](docs/img/02-mame-from-pack.png)
+
+**As a command,** from a set or from a bank of a pack:
 
 ```bash
-./cps3table to-mame <your set>.zip --out <folder> --mister
+./cps3table to-mame <your set>.zip --out <folder> --format mister
 ```
+
+```bash
+./cps3table to-mame "<pack folder>" --bank <bank> --bios <a set of yours with the BIOS chip>.zip --out <folder> --format mister
+```
+
+`--format both` writes the MAME set as well (`--mister` means the same).
 
 In `<folder>/mister` you get `_Arcade/_CPS3 Widescreen/<game> (widescreen).mra`, `games/mame/<name>.zip` and a
 `README.txt`. Copy the two folders to the root of the MiSTer's SD card (`/media/fat`). The jtcps3 core must
@@ -295,23 +328,37 @@ do. Then set SCREEN MODE to WIDE in the game's service menu.
 - The set must hold the game's NO CD BIOS chip. If the tool says it found none, name another set of yours
   that has it: `--bios <that set>.zip` (window: **Set with the BIOS chip**).
 - It works for New Generation, JoJo's Venture 981202 and 990128, JoJo HFTF 990913, 990927 and 991015, and 3rd Strike
-  990512 and 990608. Not for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
-  4rd Strike (not an official set). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
+  990512 and 990608; from a pack, for banks 0 and 3 to 6. Not for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
+  4rd Strike (bank 7, not an official game). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
   pack ([README, "MiSTer"](https://github.com/djanice1980/CPS3-widescreen#mister)); they carry Darksoft's region change.
+- New Generation (bank 0) from a pack always needs **Set with the BIOS chip**: the tool does not know its game
+  code, so it reads it from that chip.
+- When a pack has two SIMM 5 files that differ in the bank, pick one under **SIMM 5 file** (`--gfx-variant`).
+  In the 2021-04-02 pack they differ only in bank 6.
 
 Tested as far as it can be without a MiSTer: the tool assembles the MRA the way MiSTer does and checks that
 the result decrypts to the patched program and a valid BIOS, and the zip holds the same chips as the MAME set
-of job 5a, which was run. It has not been run on a MiSTer.
+of job 5a, which was run. It has not been run on a MiSTer. From a pack (the 2021-04-02 pack): bank 5 gives the
+same MAME set and MiSTer files, byte for byte, as the official 3rd Strike set it came from; bank 6's program is
+the official 990608 one, byte for byte (its graphics are Darksoft's Makoto Fix ones); bank 4 boots in MAME
+(`jojobanr2`, with the NO CD BIOS chip of a European set). Banks 0 and 3 could not be run: no NO CD BIOS chip of
+New Generation or JoJo's Venture was at hand.
 
 ### Job 5: MAME, widescreen, without the UltraBIOS region change
 
 MAME can run a CPS-3 game two ways, and "Custom SH2" can mean either. Pick the one you want.
 
 **5a. The normal MAME set** (MAME's machine for the game, with its real key: this is what plays the game).
-Same run as job 4, without the MiSTer box:
+Same run as job 4, with **Write** on "MAME" (the default; `--format mame`). It works from a set or from a bank
+of a pack. From a pack, **Set with the BIOS chip** is optional here, except for New Generation: MAME takes the
+BIOS chip from your own set of the game when you give both folders in `-rompath` (separated by `;`).
 
 ```bash
 ./cps3table to-mame <your set>.zip --out <folder>
+```
+
+```bash
+./cps3table to-mame "<pack folder>" --bank <bank> --out <folder>
 ```
 
 It writes `<folder>/mame/<MAME set>.zip` and prints the line that starts it, for example:
@@ -338,13 +385,13 @@ for testing a Custom SH2 image, not for playing. You need a BIOS for a key-0 car
 ```
 
 The second command prints the two MAME lines to run it, plain and with the audit
-([section 5](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md#5-test-it-in-mame)). In the window: the first is the tab **From an official set** with "Apply
-the widescreen patch" and "also write program images" ticked; the second is the second part of the tab
-**MAME / MiSTer**.
+([section 5](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md#5-test-it-in-mame)). In the window: the first is **Advanced**, **Instruction table**, with
+"Apply the widescreen patch" and "also write program images" ticked; the second is **Advanced**, **MAME key-0
+test**.
 
-![From an official set: recognized, widescreen ticked](docs/img/01-set-recognized.png)
+![Instruction table: recognized, widescreen ticked, after a run](docs/img/05-instruction-table.png)
 
-![The key-0 test folder part](docs/img/05-key0-test.png)
+![The MAME key-0 test part](docs/img/06-key0-test.png)
 
 Without Darksoft's changes the official program runs on his Custom SH2 UltraBIOS as it is, except Red Earth,
 which then stops at "NO CD-ROM DRIVE": add `--ultrabios` to the first command for Red Earth.
@@ -367,7 +414,7 @@ so this job needs no copy of it, and nothing is ever overwritten.
 
 **In the window:**
 
-1. Open the tab **Slots**.
+1. Open the tab **Build a pack**.
 2. **Pack to start from (only read):** choose a pack folder, or leave it empty to start with eight empty slots.
    The widescreen pack the CPS3 Widescreen app makes is a good start: its banks already have the patch and the
    fixes.
@@ -386,7 +433,7 @@ so this job needs no copy of it, and nothing is ever overwritten.
 7. Press **Show the plan** to read what will be done (nothing is written), then **Make the pack**. The report
    ends with a list of what each bank of the new pack holds.
 
-![The Slots tab after a run](docs/img/06-slots.png)
+![Build a pack after a run](docs/img/01-build-a-pack.png)
 
 **As a command.** `bank:K` is bank K of the pack given with `--pack`; anything else is a set or a plain
 image of yours. This example moves 3rd Strike into slot 1 and Red Earth into slot 5, puts the widescreen patch
@@ -421,8 +468,8 @@ To see what a pack holds (it only reads the pack):
 **Files for a cps3-nos kit.** [cps3-nos](https://github.com/herzmx/cps3-nos) is another eight-game SIMM set. It
 is written with the files `NOS10` to `NOS60`, which hold the same eight games in another byte order. The tool
 writes them from any Darksoft pack; in the window that is the tick **also write the cps3-nos files (NOS10 to
-NOS60) into** on the Slots tab, or the part **cps3-nos files from a pack** below it (pack folder, output folder,
-**Write the NOS files**).
+NOS60) into** on the tab **Build a pack**, or the tab **cps3-nos** (pack folder, output folder, **Write the NOS
+files**).
 
 ```bash
 ./cps3table to-nos "<pack folder>" --out "<folder for the NOS files>"
@@ -455,50 +502,11 @@ The work runs in the background; the report pane at the bottom shows the same li
 an error is a line there too. The Run button is off while a job runs. "About / how it works" (top right) explains
 the rest.
 
-**From an official set**: makes the table of an official game.
+The window has four tabs. The first three are for the jobs most people come for; **Advanced** holds the tools
+for people who make or check Custom SH2 program files, each part with a line in italics that says who it is for.
 
-- Set: a MAME set that holds the SIMM contents (a NO CD set, or a merged set), as a .zip or a folder.
-- Revision: only when the set holds several revisions; a part of the name is enough (`990608`).
-- Game: taken from the chip names unless you choose one.
-- Below the set field the window says what the set is, as soon as one is chosen and again when the revision,
-  the game or the Darksoft box changes: the "recognized: ..." line and the "widescreen patch: ..." line(s) of
-  `identify` (see below).
-- Apply the widescreen patch: can be ticked only when a patch fits the loaded program (the line above it says
-  whether one does, and why not); off at the start and again whenever the set changes. See `--widescreen`.
-- Darksoft's changes for his BIOS: see `--ultrabios` below.
-- also write program images: `<name>-standard.bin` and `<name>-custom.bin`.
-- Output folder: empty means the folder the set is in.
-
-**Convert**: a raw program image (the bytes from 06000000 on as the CPU sees them, 8 or 16 MB) from one form to
-the other.
-
-- Direction: Standard → Custom (the image is plain) or Custom → Standard (the image is in key-0 form).
-- Entry addresses, Code ranges, Data ranges: optional hints, hex, one per line (see `--entry`, `--code`, `--data`).
-- Output folder: empty means the folder the image is in.
-
-**Check**: a Standard image and its Custom image; reports where the two disagree with the analysis. Writes nothing.
-
-**Darksoft pack**: three parts, each with its own Run button (see `from-darksoft`, `to-darksoft` and `copy-bank`
-below).
-
-- Bank to MAME set: pack folder, bank 0 to 7, game (or none: only the two program images), SIMM 5 variant, output
-  folder. It only reads the pack.
-- Set or program into a bank: source (a set as a file or folder, or a plain program image), pack folder, bank,
-  game, revision, graphics set, SIMM 5 variant, the boxes "Darksoft's changes for his BIOS (region from his
-  menu, cart ID, Red Earth's CD check)" and "sum bytes for the test menu's SIMM check" (both on when the program
-  starts), "leave the bank's graphics as they are", the three hint fields, and the box "really write into the
-  pack (it must be a copy)". **This part changes the pack's files in place: work on a copy of your pack.** The
-  write box is off when the program starts and is cleared again after every run that wrote; with it off the run
-  is a dry run that reports everything and writes nothing. Below the source field: what the program is and the
-  box "Apply the widescreen patch", as in the first tab. SIMM 1's sum byte is a choice: "as the SIMM check
-  expects" (the default) or "Darksoft's own byte" (`--simm1 darksoft`).
-- Copy a bank from another pack: source pack folder, bank (0 to 7, or "all eight banks", which makes the target
-  a copy of the source pack), target pack (a copy), target bank (the same number unless you choose one; not
-  with all eight), "copy the two program files only", and its own write box, off at the start. **It
-  changes the target pack's files in place**; the source pack is only read.
-
-**Slots**: a new pack, slot by slot, and the files of a cps3-nos kit (see `slots`, `pack-list` and `to-nos`
-below, and [job 6](#job-6-choose-the-slot-of-each-game-and-files-for-a-cps3-nos-kit)).
+**Build a pack**: a new pack, slot by slot (see `slots` and `pack-list` below, and
+[job 6](#job-6-choose-the-slot-of-each-game-and-files-for-a-cps3-nos-kit)).
 
 - Pack to start from (only read): optional. With one, the window reads it (as `pack-list` does) and the lists of
   the slots hold its eight banks; without one, slots that are not filled stay empty.
@@ -517,16 +525,72 @@ below, and [job 6](#job-6-choose-the-slot-of-each-game-and-files-for-a-cps3-nos-
   them.
 - "Show the plan" is the dry run; "Make the pack" makes the new folder. There is no write box here: the result
   is always a new folder and nothing is overwritten.
-- cps3-nos files from a pack: a pack folder, an output folder, and "Write the NOS files".
 
-**MAME / MiSTer**: two parts, each with its own Run button (see `to-mame` and `mame` below).
+**MAME / MiSTer**: the widescreen game for MAME, for the MiSTer, or both (see `to-mame` below and jobs 4 and 5).
+The widescreen patch is always applied here, and Darksoft's changes for his BIOS are not made (from a pack they
+are taken out): the region is read from the BIOS, as in the official game.
 
-- The widescreen game for MAME and MiSTer: your official set (the window says what it is and whether a patch
-  fits, as in the other tabs), revision, game, an optional set to take the NO CD BIOS chip from, output folder,
-  and "also write the MiSTer files". The widescreen patch is always applied here and Darksoft's changes are not
-  made: the region is read from the BIOS, as in the official game.
-- Test folder for MAME's key-0 machine (Custom SH2): a Custom image, its table .json, a key-0 BIOS file, an
-  optional graphics set and a new output folder.
+- Take the game from: "a MAME set" or "a bank of a Darksoft pack".
+- With a set: the set (the window says what it is and whether a patch fits, as in the other tabs), revision and
+  game.
+- With a pack: the pack folder (only read), the bank (the list says what each bank holds, in the words of
+  `pack-list`), and, when the pack has several SIMM 5 files, the list "SIMM 5 file": "whichever" (the run stops
+  when they differ in the bank) or one of them.
+- Set with the BIOS chip: a set of yours to take the game's NO CD BIOS chip from. Empty for a set that holds the
+  chip. A pack has none, so with a pack it is needed for MiSTer and for New Generation.
+- Output folder, and Write: "MAME", "MiSTer" or "both" (`--format`). Run is off while a pack is chosen with
+  MiSTer and no BIOS set.
+
+**cps3-nos**: the files of a cps3-nos kit from a pack (see `to-nos` below): a pack folder, an output folder, and
+"Write the NOS files". Build a pack can write them too, for the new pack it makes.
+
+**Advanced**, six parts:
+
+- **Instruction table**: the table of an official game, from a MAME set (see `table`).
+  - Set: a MAME set that holds the SIMM contents (a NO CD set, or a merged set), as a .zip or a folder.
+  - Revision: only when the set holds several revisions; a part of the name is enough (`990608`).
+  - Game: taken from the chip names unless you choose one.
+  - Below the set field the window says what the set is, as soon as one is chosen and again when the revision,
+    the game or the Darksoft box changes: the "recognized: ..." line and the "widescreen patch: ..." line(s) of
+    `identify` (see below).
+  - Apply the widescreen patch: can be ticked only when a patch fits the loaded program (the line above it says
+    whether one does, and why not); off at the start and again whenever the set changes. See `--widescreen`.
+  - Darksoft's changes for his BIOS: see `--ultrabios` below.
+  - also write program images: `<name>-standard.bin` and `<name>-custom.bin`.
+  - Output folder: empty means the folder the set is in.
+- **Convert a program file**: one raw program image (the bytes from 06000000 on as the CPU sees them, 8 or 16
+  MB; not a MAME set) from one form to the other (see `convert`).
+  - Direction: "Standard to Custom" (the image is plain) or "Custom to Standard" (the image is in key-0 form).
+  - Entry addresses, Code ranges, Data ranges: optional hints, hex, one per line (see `--entry`, `--code`,
+    `--data`).
+  - Output folder: empty means the folder the image is in.
+- **Check**: compares a Custom SH2 program with its Standard SH2 twin and reports where the two disagree with the
+  analysis (see `check`). Writes nothing. "Compare": "one bank of a Darksoft pack (both of its program files)"
+  (pack folder and bank) or "two program files" (a Standard and a Custom image of 8 or 16 MB). A file of another
+  size is refused; a 32 MB file of a pack gets a note to use the pack and bank instead.
+- **Edit a pack in place**: two parts, each with its own Run button (see `to-darksoft` and `copy-bank`). **Both
+  change the files of a pack in place: work on a copy of your pack.** Build a pack does these jobs too, and
+  writes a new folder instead.
+  - Set or program into a bank: source (a set as a file or folder, or a plain program image), pack folder,
+    bank, game, revision, graphics set, SIMM 5 variant, the boxes "Darksoft's changes for his BIOS (region
+    from his menu, cart ID, Red Earth's CD check)" and "sum bytes for the test menu's SIMM check" (both on when
+    the program starts), "leave the bank's graphics as they are", the three hint fields, and the box "really
+    write into the pack (it must be a copy)". The write box is off when the program starts and is cleared again
+    every time Run is pressed with it ticked; with it off the run is a dry run that reports everything and
+    writes nothing. Below the source field: what the program is and the box "Apply the widescreen patch", as
+    in Instruction table. SIMM 1's sum byte is a choice: "as the SIMM check expects" (the default) or
+    "Darksoft's own byte" (`--simm1 darksoft`).
+  - Copy a bank from another pack: source pack folder, bank (0 to 7, or "all eight banks", which makes the
+    target a copy of the source pack), target pack (a copy), target bank (the same number unless you choose
+    one; not with all eight), SIMM 5 variant and Target's SIMM 5 variant (`--gfx-variant`, `--to-gfx-variant`:
+    which SIMM 5 file, when a pack has several; the target's is the source's unless you write another), "copy
+    the two program files only", and its own write box, which works as the one above. The source pack is only
+    read.
+- **Take a bank apart**: pack folder, bank 0 to 7, game (or none: only the two program images), SIMM 5 variant,
+  output folder (see `from-darksoft`). It only reads the pack. For the widescreen game in MAME use the tab MAME /
+  MiSTer instead.
+- **MAME key-0 test**: a test folder for MAME's dead-cart machine (see `mame`): a Custom image, its table .json,
+  a key-0 BIOS file, an optional graphics set and a new output folder.
 
 ## The command line
 
@@ -538,12 +602,14 @@ With arguments the program is the command line, with the commands and options of
     cps3table mame <Custom image> --table <name>-table.json --bios <key-0 BIOS> [--gfx SET] --out DIR
     cps3table from-darksoft <pack dir> --bank N --out DIR [--game NAME] [--gfx-variant S]
     cps3table to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
-    cps3table copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
+    cps3table copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--gfx-variant S]
+                        [--to-gfx-variant S] [--write]
     cps3table pack-list <pack dir>
     cps3table slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
                     [--nos DIR] [--write]
     cps3table to-nos <pack dir> --out DIR
-    cps3table to-mame <set> --out DIR [--mister] [--bios SET]
+    cps3table to-mame <set or pack dir> --out DIR [--bank N] [--gfx-variant S] [--format mame|mister|both]
+                      [--mister] [--bios SET]
     cps3table check <Standard image> <Custom image> [--list N]
     cps3table check --pack <Darksoft pack dir> --bank <0-7> [--list N]
     cps3table --help
@@ -611,7 +677,10 @@ Examples (`cps3table` stands for the program as you start it on your system, see
     cps3table to-nos "new pack" --out nos
 
     # widescreen 3rd Strike as a MAME set (out/mame/sfiii3nr1.zip) and as MiSTer files (out/mister/)
-    cps3table to-mame sfiii3nr1.zip --out out --mister
+    cps3table to-mame sfiii3nr1.zip --out out --format both
+
+    # the same from bank 5 of a Darksoft pack (his changes taken out), the BIOS chip from your set
+    cps3table to-mame "Darksoft pack" --bank 5 --bios sfiii3nr1.zip --out out --format both
 
 ### identify
 
@@ -694,6 +763,10 @@ Hints, for the rare program the analysis gets wrong (`table` takes them too; eac
 Compares a Custom image with its Standard one (two raw files, or one bank of a Darksoft pack): it lists the
 instructions the program's own code flow reaches that the Custom image stores plain (a security cart would
 execute garbage there) and the halfwords it stores encrypted that are not instructions.
+
+The two raw files must be program images of 8 MB (one SIMM) or 16 MB (two); a file of another size is refused
+before anything is read. A file of a Darksoft pack (32 MB: the `SIMM 1-2` files hold half of every word of eight
+games) gets a note to give the pack and a bank instead: `--pack DIR --bank N`.
 
 ### mame
 
@@ -836,24 +909,42 @@ checked against its own conversion script; they have not been run on such a kit.
 ### to-mame
 
 Makes the widescreen game for an emulator of the board with its real key: MAME's ordinary machines and the MiSTer
-core. It takes your official set, puts the widescreen patch in (it stops when none fits) and writes the program
-back encrypted with the game's key, as `<out>/mame/<set>.zip` under MAME's own chip names, with the graphics and
-the NO CD BIOS chip of your set. Darksoft's changes are NOT made here: his region change reads RAM that only his
-BIOS fills, and these emulators run the official BIOS, so the region stays where the official game reads it.
-`--mister` also writes `<out>/mister` with an MRA for Jotego's jtcps3 core and its zip
-(`_Arcade/_CPS3 Widescreen/<title> (widescreen).mra`, `games/mame/<id>.zip`) and a `README.txt` that says where
-they go on the SD card. Not for Red Earth (its patch needs a second program SIMM that the Red Earth machine
-lacks) and not for 4rd Strike; 2nd Impact needs no patch, so there is nothing to make for it either.
+core. It takes your official set, or one bank of a Darksoft pack, puts the widescreen patch in (it stops when none
+fits) and writes the program back encrypted with the game's key, as `<out>/mame/<set>.zip` under MAME's own chip
+names, with the graphics and the NO CD BIOS chip of your set. Darksoft's changes are NOT made here: his region
+change reads RAM that only his BIOS fills, and these emulators run the official BIOS, so the region stays where
+the official game reads it. `--format mister` writes `<out>/mister` instead, with an MRA for Jotego's jtcps3
+core and its zip (`_Arcade/_CPS3 Widescreen/<title> (widescreen).mra`, `games/mame/<id>.zip`) and a
+`README.txt` that says where they go on the SD card; `--format both` writes both. Not for Red Earth (its patch
+needs a second program SIMM that the Red Earth machine lacks) and not for 4rd Strike; 2nd Impact needs no patch,
+so there is nothing to make for it either.
+
+**From a pack** (`<pack dir> --bank N`, the folder that holds `SIMM 1-2` and `SIMM 3-6`; it is only read), the
+bank's Standard SH2 program is taken and Darksoft's changes for his BIOS are taken out first, so the program is
+the official one for the official BIOS: the region and no-CD reads go back to the BIOS, his changes to whole
+revision groups go back where every halfword of his is found, the SIMM sum bytes (067FEE07, 06FFEE07) go back to
+00 as in every official set I checked, and the cart ID gets the official game code back. That last one matters:
+at boot the official BIOS compares the first 8 bytes of the cart ID ("CAP-XXX-", XXX the game code) with its own
+and shows "There is not enough memory installed on the PCB" when they differ, and Darksoft writes the 3rd Strike
+code (CAP-33S-1) into every bank. The code is read from the BIOS chip of `--bios` when given, else it is the
+known one of the game; for New Generation it is not known, so `--bios` is needed. The report lists each change
+taken out. The graphics are the bank's, from the pack. Then the patch goes in as for a set; a bank that holds the
+patch already is let through.
 
 Before anything is written the tool checks that the chips decrypt back to the patched program; for MiSTer also
 that the MRA it wrote assembles to that program and that the BIOS in the stream decrypts. The members of the
 zips have a fixed date (1996-12-24 23:32:00) and are in name order. The MRA has not been run on a MiSTer.
 
 - `--out DIR`: the folder to write into
-- `--game NAME`, `--rev TEXT`: as for `table`
-- `--bios SET`: a set of yours (.zip or folder) to take the NO CD BIOS chip from, when the source has none. The
-  chip is found by its CRC. Without one the MAME set is written without a BIOS chip; the MiSTer files need it
-- `--mister`: also write the MiSTer files
+- `--game NAME`, `--rev TEXT`: as for `table`, for a set (refused with a pack: a bank says what it is itself)
+- `--bank N`: for a pack, the bank to take (0 to 7); refused for a set
+- `--gfx-variant S`: for a pack with several SIMM 5 files that differ in the bank, which one (the text between
+  "Final" and ".bin"); when they are the same in the bank it is not needed
+- `--bios SET`: a set of yours (.zip or folder) to take the NO CD BIOS chip from, when the source has none (a
+  pack never has one). The chip is found by its CRC. Without one the MAME set is written without a BIOS chip,
+  and MAME takes it from your own set of the game when both folders are in `-rompath`; the MiSTer files need it
+- `--format mame|mister|both`: what to write (default: `mame`)
+- `--mister`: the same as `--format both` (with another `--format` it is an error)
 - `--patches DIR`: as for `table`
 
 The report says how to start MAME with the set: give it a nvram folder of its own.
@@ -887,8 +978,12 @@ conversion with hints. In all 35 the table files, the JSON and the images are th
 tool's, and so is the printed report. The extras compare the report and the exit code of `check`, the folder
 `mame` writes, a set given as a folder, what `from-darksoft` writes for two banks, `identify` on every set and on
 plain images, a set of JoJo HFTF 991015 (`identify`, `table` with the widescreen patch, `to-mame`), `to-mame` with and without `--mister` (the .mra and README.txt byte for byte, the zips member
-by member: names, contents and the fixed date), a 3rd Strike image and a 3rd Strike set changed so that no patch
-fits them, and the errors; and that the patch files built into the program are the Python tool's.
+by member: names, contents and the fixed date), `to-mame --format mister` and `--format both`, `to-mame` from
+banks 3, 4, 5 and 6 of a pack (bank 5 with `--format both` and a BIOS set), a 3rd Strike image and a 3rd Strike
+set changed so that no patch fits them, and the errors (among them `to-mame` from a pack without `--bank`, with
+`--game`, for banks 0 without a BIOS set, 1 and 2, MiSTer from a pack without a BIOS set, `--bank` for a set,
+`--mister` with `--format mister`, and `check` given a file of the wrong size and a file of a pack); and that the
+patch files built into the program are the Python tool's.
 
 `to-darksoft` and `copy-bank` are compared on copies: the script copies the pack into `target/verify/` (two
 copies for each tool), runs the same steps on both tools' copies (dry runs, runs with `--write` of sets and plain

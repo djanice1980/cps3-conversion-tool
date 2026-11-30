@@ -1,4 +1,6 @@
-//! The window: six tabs that fill in the arguments of the same commands the command line runs
+//! The window: three tabs for the everyday jobs (Build a pack, MAME / MiSTer, cps3-nos) and an Advanced tab with
+//! the tools for people who make or check program files. They fill in the arguments of the same commands the
+//! command line runs
 //! (`cps3table::table::cmd_table`, `cmd_convert`, `cmd_check`, `cps3table::pack::cmd_from_darksoft`,
 //! `cmd_to_darksoft`, `cmd_copy_bank`, `cps3table::widescreen::cmd_identify`, `cps3table::tomame::cmd_to_mame`,
 //! `cps3table::mame::cmd_mame`, `cps3table::slots::cmd_slots`, `cmd_to_nos`, `cmd_pack_list`). The work runs on a background thread and its report lines arrive over a channel.
@@ -17,19 +19,70 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const ABOUT: &str = "\
-cps3table finds out which halfwords of a CPS-3 program are instructions, from a dump of the game alone.
+This tool builds CPS-3 game files for Darksoft's UltraSIMM kit, for MAME and for the MiSTer, from your own MAME \
+sets and Darksoft packs, with the widescreen patch of the CPS3-widescreen project where one fits. The three tabs \
+on the left are the everyday jobs; Advanced holds the tools for people who make or check program files.
 
-A CPS-3 security cart with its key lost (\"dead\", key 0) and Darksoft's Custom SH2 files work the same way: the \
-CPU XORs a halfword with a mask of its address when it fetches it as an instruction, and reads data as it is \
-stored. To write a program for such a CPU you need a table that says, halfword by halfword, what is an \
-instruction. This tool makes that table, and checks an existing one. It needs no play tracing and no emulator.
+Words used here: a MAME set is the .zip (or folder) MAME runs a game from, such as sfiii3nr1.zip; it holds the \
+chips of Capcom's own game, which this text calls the official program. A Darksoft pack is the folder of his \
+UltraSIMM kit that holds \"SIMM 1-2\" (the program files, Standard SH2 and Custom SH2) and \"SIMM 3-6\" (the \
+graphics files); each file holds 8 banks, one game per bank (\"slots\" in Build a pack).
 
-FROM AN OFFICIAL SET
+BUILD A PACK
 
-The set is a MAME set that holds the SIMM contents (a NO CD set, or a merged set), as a .zip or a folder: the \
-program chips <name>-simm1.0 .. simm1.3 and, where the game has them, <name>-simm2.0 .. simm2.3. Names with a \
-revision in them, as in \"sfiii3(__990608)-simm1.0\", are understood; the revision field picks one when a set holds \
-several (a part of the name is enough). The game is taken from the chip names unless you choose one.
+Makes a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack to start from is \
+only read: the new folder starts as a copy of it (or, without a pack, as eight empty banks), and each slot you choose \
+something for then gets that game. A bank of the pack is copied as it is: Standard SH2 program, Custom SH2 program \
+and graphics, byte for byte. A set or plain program file of yours is written the way Darksoft writes a game, with his \
+changes for his BIOS and the sum bytes unless you untick them (see EDIT A PACK IN PLACE below). \"widescreen\" puts \
+the widescreen patch into that slot, and can be ticked only where a patch fits; on a slot left \"as the pack has it\" \
+it patches the pack's own bank of that slot. For a bank of the pack its Standard program is taken as it is \
+(Darksoft's changes as the pack has them), patched and written again with a table of this tool. A pack with two \
+files of one graphics SIMM (2021-04-02) gets every game's graphics in both. A game works in any slot because each \
+slot is a full bank of the same address space. \"Show the plan\" writes nothing; \"Make the pack\" makes the new \
+folder, which must be new or empty: nothing is ever overwritten. The sets, the patches and the pack's files are all \
+checked before the new folder is made; if an error stops the run after that, the report says the folder is \
+unfinished: delete it and try again.
+
+MAME / MISTER
+
+Makes the widescreen game for an emulator of the board with its real key: MAME's ordinary machines and the MiSTer \
+core (Jotego's jtcps3). The game comes from your MAME set of it, or from one bank of a Darksoft pack. The widescreen \
+patch goes in (the run stops when none fits; a bank that has it already is taken as it is), and the program is \
+written back encrypted with the game's key: MAME writes <output>/mame/<set>.zip under MAME's own chip names, with the \
+graphics and the NO CD BIOS chip; MiSTer writes <output>/mister with an MRA for the jtcps3 core and its zip, and a \
+README.txt that says where they go on the SD card. Not for Red Earth (its patch needs a second program SIMM that the \
+Red Earth machine lacks) and not for 4rd Strike; 2nd Impact has a wide screen setting of its own.
+
+Darksoft's changes are not made here, and from a pack they are taken out again: his BIOS keeps the region and the \
+no-CD flag in RAM that only it fills, and his banks all carry the cart ID CAP-33S-1, while the official BIOS of an \
+emulator checks the game code in the cart ID at boot (\"There is not enough memory installed on the PCB\" when it \
+differs). So the region is read from the BIOS again, the cart ID gets the game's own code back, and his sum bytes go \
+back to 00. From his 3rd Strike banks this gives exactly the files a MAME set gives (his Makoto Fix bank keeps his \
+graphics fix). A pack has no official BIOS: the MiSTer files need one from a MAME set of yours, and so does New \
+Generation from a pack, because its game code is read from that chip. For MAME alone, MAME can take the BIOS chip \
+from your own set of the game (give both folders in -rompath).
+
+CPS3-NOS
+
+The files of a cps3-nos kit (github.com/herzmx/cps3-nos; NOS10 to NOS60) from a Darksoft pack: the same eight games \
+in the same order, in that kit's byte order. Each program SIMM is written twice, as NOS10_Standard / NOS20_Standard \
+and NOS10_Custom / NOS20_Custom; you write the pair that fits the CPU of the cartridge. This follows that project's \
+description of its files and was checked against its own conversion script; it has not been run on such a kit. \
+Build a pack writes them too, for the pack it makes.
+
+ADVANCED
+
+A CPS-3 security cart with its key lost (\"dead\", key 0) and Darksoft's Custom SH2 files work the same way: the CPU \
+XORs a halfword with a mask of its address when it fetches it as an instruction, and reads data as it is stored. To \
+write a program for such a CPU you need a table that says, halfword by halfword, what is an instruction. The tools \
+here make that table, convert and check program files, and change packs in place. They need no play tracing and no \
+emulator.
+
+Instruction table. The set is a MAME set that holds the SIMM contents (a NO CD set, or a merged set), as a .zip or a \
+folder: the program chips <name>-simm1.0 .. simm1.3 and, where the game has them, <name>-simm2.0 .. simm2.3. Names \
+with a revision in them, as in \"sfiii3(__990608)-simm1.0\", are understood; the revision field picks one when a set \
+holds several (a part of the name is enough). The game is taken from the chip names unless you choose one.
 
 2nd Impact (sfiii2) is stored for key 0: instructions XORed, data plain. The dump holds the split itself, and the \
 tool follows it the way the cart does (a halfword is decoded when it is followed as an instruction, read as stored \
@@ -54,66 +107,45 @@ game data: keep them to yourself):
 his UltraSIMM kit, read off his own files: the region is read from the RAM byte his BIOS menu sets (and in 3rd \
 Strike the no-CD flag from its RAM byte), the cart ID becomes CAP-33S-1, and for Red Earth 961121 the CD-drive \
 check is taken out (without that its official program stops at \"NO CD-ROM DRIVE\" on his BIOS). So table and \
-images are those of the program as it sits in a bank of his pack. It is on by default in the Darksoft pack tab.
-
-WHAT THE PROGRAM IS, AND THE WIDESCREEN PATCH
+images are those of the program as it sits in a bank of his pack.
 
 As soon as a set is chosen the window says what it is: the game, the revision when the program is one of the \
-official ones known by checksum, and whether one of this project's widescreen patches fits it. The run prints the \
-same lines before it starts.
+official ones known by checksum, and whether one of the widescreen patches fits it. The run prints the same lines \
+before it starts. \"Apply the widescreen patch\" applies that patch before the table is built, so the table, the \
+images and the bank are those of the widescreen game. A patch fits when the program holds, at every place the patch \
+changes, exactly the bytes the patch was made against; that is checked first, and the box cannot be ticked when none \
+fits. The patches are built into this program; they exist for New Generation 970204, Red Earth / Warzard 961121, \
+JoJo's Venture 981202 and 990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 990608. The patch says \
+which of its bytes are instructions; those are taken as they are, the rest of it as data, and the game around it is \
+analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), which the game itself does not have: \
+its images come out two SIMMs long, and MAME's Red Earth machine, which has one, cannot run them.
 
-\"Apply the widescreen patch\" applies that patch before the table is built, so the table, the images and the bank \
-are those of the widescreen game. A patch fits when the program holds, at every place the patch changes, exactly \
-the bytes the patch was made against; that is checked first, and the box cannot be ticked when none fits. The \
-patches are built into this program; they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's \
-Venture 981202 and 990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 990608 (2nd Impact has a wide \
-screen setting of its own and needs none). The patch says which of its bytes are instructions; those are taken as they are, the rest of it \
-as data, and the game around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), \
-which the game itself does not have: its images come out two SIMMs long, and MAME's Red Earth machine, which has \
-one, cannot run them.
-
-CONVERT
-
-For any program, a patched game or software of your own, as a raw image (the bytes from 06000000 on as the CPU \
-sees them, 8 or 16 MB). A standard SH-2 runs the plain program and needs no table; only the security cart's CPU \
-does.
-
-Standard to Custom: the image is a plain (Standard SH2) program. Its instructions are found, and it is written \
-with them XORed with the key-0 mask (<name>-custom.bin), with the table.
-
-Custom to Standard: the image is in key-0 (Custom SH2) form. It is followed the way the cart reads it, and written \
-plain (<name>-standard.bin), with the table.
-
-Standard to Custom is the direction the analysis was measured on. Custom to Standard is exact for an image that \
-stores its padding XORed (Capcom's 2nd Impact); for one that stores it plain, a table right in front of a routine \
-nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in my round trips, \
-207 for Warzard); the tool says how many such starts it saw, and a data range keeps a range as data.
+Convert a program file. For any program, a patched game or software of your own, as one program file (the bytes \
+from 06000000 on as the CPU sees them, 8 or 16 MB). A standard SH-2 runs the plain program and needs no table; only \
+the security cart's CPU does. Standard to Custom: the file is a plain (Standard SH2) program; its instructions are \
+found, and it is written with them XORed with the key-0 mask (<name>-custom.bin), with the table. Custom to \
+Standard: the file is in key-0 (Custom SH2) form; it is followed the way the cart reads it, and written plain \
+(<name>-standard.bin), with the table. Standard to Custom is the direction the analysis was measured on. Custom to \
+Standard is exact for a program that stores its padding XORed (Capcom's 2nd Impact); for one that stores it plain, \
+a table right in front of a routine nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords \
+per program in my round trips, 207 for Warzard); the tool says how many such starts it saw, and a data range keeps \
+a range as data.
 
 The three hint fields are for the rare program the analysis gets wrong: an entry address is code though nothing \
 refers to it; a code range is taken as instructions and a data range as data, whatever the analysis says. \
 Addresses are hex, ranges are inclusive (0611C8C0-0611C8C7), one per line.
 
-CHECK
+Check. Compares a Custom SH2 program with its Standard SH2 twin, either one bank of a Darksoft pack (its two \
+program files) or two program files of 8 or 16 MB: it lists the instructions the program's own code flow reaches \
+that the Custom program stores plain (a security cart would execute garbage there) and the halfwords it stores \
+encrypted that are not instructions. A single file of a pack is not a program (each holds half of every word of \
+eight games), so for a pack choose the bank.
 
-Compares a Custom image with its Standard one (two raw files): it lists the instructions the program's own code \
-flow reaches that the Custom image stores plain (a security cart would execute garbage there) and the halfwords it \
-stores encrypted that are not instructions.
-
-DARKSOFT PACK
-
-A Darksoft UltraSIMM pack is the folder that holds \"SIMM 1-2\" (the program files, Standard SH2 and Custom SH2) \
-and \"SIMM 3-6\" (the graphics files); each file holds 8 banks, one game per bank.
-
-Bank to MAME set takes one bank (0 to 7) of a pack apart: the Standard and the Custom program as raw images \
-(bank<N>-standard.bin, bank<N>-custom.bin), and with a game chosen a folder of MAME chips (the program XORed with \
-that game's key, the graphics chips of SIMM 3 to 6) that runs as that game's NO CD set once its BIOS chip is added. \
-It only reads the pack.
-
-Set or program into a bank is the way back: an official set or a plain program of your own goes into one bank of a \
-pack, as the Standard SH2 program, as the Custom SH2 program (its table is made on the way; the hints apply) and, \
-from a set, with its graphics chips. It changes the pack's files in place, so it only writes when you tick the box \
-for it, and you give it a COPY of your pack. Without the box it is a dry run: everything is read, analyzed and \
-reported, and nothing is written.
+Edit a pack in place. \"Set or program into a bank\" puts an official set or a plain program of your own into one \
+bank of a pack, as the Standard SH2 program, as the Custom SH2 program (its table is made on the way; the hints \
+apply) and, from a set, with its graphics chips. It changes the pack's files in place, so it only writes when you \
+tick the box for it, and you give it a COPY of your pack. Without the box it is a dry run: everything is read, \
+analyzed and reported, and nothing is written. Build a pack does the same into a new folder.
 
 Two things are done as Darksoft does them unless you untick their boxes: his changes to the program (see \
 \"Darksoft's changes for his BIOS\" above), and the sum bytes. The test menu's SIMM check compares the byte sum of \
@@ -129,7 +161,7 @@ is his file. His Custom SH2 files cannot be made again from a set: they carry hi
 gives back (2nd Impact apart, whose official dump is the Custom form). For those, and for going back to anything \
 of his, use \"Copy a bank from another pack\".
 
-Copy a bank from another pack copies one bank of a pack into a bank of another pack as it is: the Standard SH2 \
+\"Copy a bank from another pack\" copies one bank of a pack into a bank of another pack as it is: the Standard SH2 \
 program, the Custom SH2 program and the graphics, byte for byte. With your untouched original pack as the source \
 it puts Darksoft's own version of a game back into a pack you have changed; \"all eight banks\" does it for every \
 bank, which makes the pack Darksoft's again. Like the part above it only writes when you tick its box, and the \
@@ -138,43 +170,15 @@ source pack is only read.
 The variant field is for a pack that has several graphics files for one SIMM (2021-04-02: SIMM5_Final_MakotoFIX.bin \
 and SIMM5_Final_reTHIRD.bin): the text between \"Final\" and \".bin\", for example _MakotoFIX.
 
-SLOTS
+Take a bank apart takes one bank (0 to 7) of a pack apart: the Standard and the Custom program as program files \
+(bank<N>-standard.bin, bank<N>-custom.bin), and with a game chosen a folder of MAME chips (the program XORed with \
+that game's key, the graphics chips of SIMM 3 to 6), as the bank has them, Darksoft's changes and all. It only reads \
+the pack. For the widescreen game in MAME use the MAME / MiSTer tab.
 
-Slots makes a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack to start \
-from is only read: the new folder starts as a copy of it (or, without a pack, as eight empty banks), and each slot \
-you choose something for then gets that game. A bank of the pack is copied as it is: Standard SH2 program, Custom \
-SH2 program and graphics, byte for byte. A set or plain image of yours is written as the Darksoft pack tab writes \
-it, with Darksoft's changes and the sum bytes unless you untick them. \"widescreen\" puts the widescreen patch into \
-that slot, and can be ticked only where a patch fits; on a slot left \"as the pack has it\" it patches the pack's \
-own bank of that slot. For a bank of the pack its Standard program is taken as it is (Darksoft's changes as the \
-pack has them), patched and written again with a table of this tool. A pack with two files of one graphics SIMM \
-(2021-04-02) gets every game's graphics in both. A game works in any slot because each slot is a full bank of the \
-same address space. \"Show the plan\" writes nothing; \"Make the pack\" makes the new folder, which must be new \
-or empty: nothing is ever overwritten. The sets, the patches and the pack's files are all checked before the new \
-folder is made; if an error stops the run after that, the report says the folder is unfinished: delete it and \
-try again.
-
-cps3-nos files: the files of a cps3-nos kit (github.com/herzmx/cps3-nos; NOS10 to NOS60) from a Darksoft pack: \
-the same eight games in the same order, in that kit's byte order. Each program SIMM is written twice, as \
-NOS10_Standard / NOS20_Standard and NOS10_Custom / NOS20_Custom; you write the pair that fits the CPU of the \
-cartridge. This follows that project's description of its files and was checked against its own conversion \
-script; it has not been run on such a kit.
-
-MAME / MISTER
-
-The widescreen game for MAME and MiSTer makes the widescreen game for an emulator of the board with its real key: \
-MAME's ordinary machines and the MiSTer core. It takes your official set, puts the widescreen patch in (it stops \
-when none fits) and writes the program back encrypted with the game's key, as <output>/mame/<set>.zip under MAME's \
-own chip names, with the graphics and the NO CD BIOS chip of your set. Darksoft's changes are NOT made here: his \
-region change reads RAM that only his BIOS fills, and these emulators run the official BIOS, so the region stays \
-where the official game reads it. \"also write the MiSTer files\" writes <output>/mister with an MRA for Jotego's \
-jtcps3 core and its zip, and a README.txt that says where they go on the SD card. Not for Red Earth (its patch \
-needs a second program SIMM that the Red Earth machine lacks) and not for 4rd Strike.
-
-Test folder for MAME's key-0 machine (Custom SH2) makes a folder for MAME's dead-cart machine (sfiii2n) from a \
-Custom image, its table and a key-0 BIOS, and an audit script: run with it, MAME reports every halfword the CPU \
-executed that the table does not call an instruction (EXEC) and every instruction halfword the program read as \
-data (READ). The report says how to start MAME with it.
+MAME key-0 test makes a folder for MAME's dead-cart machine (sfiii2n) from a Custom program file, its table and a \
+key-0 BIOS, and an audit script: run with it, MAME reports every halfword the CPU executed that the table does not \
+call an instruction (EXEC) and every instruction halfword the program read as data (READ). The report says how to \
+start MAME with it.
 
 HOW SURE IS THE TABLE?
 
@@ -185,15 +189,45 @@ cleanly from its start; and no table is proven until a real board has run the ga
 
 The command line does the same and more (cps3table --help).";
 
+/// The main tabs: the everyday jobs, and "Advanced" for the tools that serve people who make or check program files.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Tab {
     #[default]
-    Set,
-    Convert,
-    Check,
-    Pack,
     Slots,
     Mame,
+    Nos,
+    Advanced,
+}
+
+/// The parts of the Advanced tab.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Adv {
+    #[default]
+    Table,
+    Convert,
+    Check,
+    PackEdit,
+    Apart,
+    KeyZero,
+}
+
+/// What the MAME / MiSTer tab writes.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Format {
+    #[default]
+    Mame,
+    Mister,
+    Both,
+}
+
+impl Format {
+    fn arg(self) -> &'static str {
+        match self {
+            Format::Mame => "mame",
+            Format::Mister => "mister",
+            Format::Both => "both",
+        }
+    }
 }
 
 enum Job {
@@ -512,7 +546,8 @@ enum SlotChoice {
 #[derive(Default)]
 struct App {
     tab: Tab,
-    // From an official set
+    adv: Adv,
+    // Advanced: instruction table from a MAME set
     set_path: String,
     set_rec: Recognition,
     /// Apply the widescreen patch: off until the user ticks it, and off again whenever the source changes.
@@ -531,8 +566,12 @@ struct App {
     conv_data: String,
     conv_out: String,
     // Check
+    /// true: one bank of a pack; false: two program files
+    check_from_pack: bool,
     check_standard: String,
     check_custom: String,
+    check_pack: String,
+    check_bank: usize,
     // Darksoft pack: bank to MAME set
     fd_pack: String,
     fd_bank: usize,
@@ -572,17 +611,29 @@ struct App {
     /// 0: the same number; k: bank k - 1
     cb_to_bank: usize,
     cb_no_gfx: bool,
+    /// Which SIMM 5 file of the source pack, and of the target pack (empty: as the source), when a pack has several.
+    cb_variant: String,
+    cb_to_variant: String,
     /// Really write into the target pack. Off unless the user ticks it, and off again after every run that wrote.
     cb_write: bool,
     // MAME / MiSTer: the widescreen game for MAME and MiSTer
+    /// true: a bank of a Darksoft pack; false: a MAME set
+    tm_from_pack: bool,
     tm_source: String,
     tm_rec: Recognition,
     tm_rev: String,
     /// 0: from the chip names; k: GAMES[k - 1]
     tm_game: usize,
+    tm_pack: String,
+    tm_info: PackInfo,
+    tm_bank: usize,
+    /// The SIMM 5 files of the pack (the text after "SIMM5_Final"), for the folder they were read from.
+    tm_variants: (String, Vec<String>),
+    /// 0: not named (the files must hold the same bytes for the bank); k: tm_variants.1[k - 1]
+    tm_variant: usize,
     tm_bios: String,
     tm_out: String,
-    tm_mister: bool,
+    tm_format: Format,
     // MAME / MiSTer: the test folder for MAME's key-0 machine
     km_image: String,
     km_table: String,
@@ -604,7 +655,7 @@ struct App {
     sl_out: String,
     sl_nos_on: bool,
     sl_nos: String,
-    // Slots: the cps3-nos files of a pack
+    // cps3-nos: the files of a pack
     tn_pack: String,
     tn_out: String,
     // the job and its report
@@ -671,6 +722,11 @@ const FIELD: f32 = 520.0;
 
 fn path_field(ui: &mut egui::Ui, value: &mut String, hint: &str) {
     ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(FIELD).min_size(egui::vec2(FIELD, 0.0)));
+}
+
+/// The line under a heading that says who a part is for and what it does.
+fn who(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).italics());
 }
 
 /// The trimmed text of a field, None when it is empty.
@@ -757,7 +813,14 @@ impl App {
     /// The window as it starts: in the Darksoft pack tab, Darksoft's changes and the sum bytes are on, as they
     /// are on the command line; writing into the pack is off.
     fn new() -> Self {
-        App { td_ultrabios: true, td_sums: true, sl_ultrabios: true, sl_sums: true, ..Default::default() }
+        App {
+            td_ultrabios: true,
+            td_sums: true,
+            sl_ultrabios: true,
+            sl_sums: true,
+            check_from_pack: true,
+            ..Default::default()
+        }
     }
 
     fn running(&self) -> bool {
@@ -864,7 +927,14 @@ impl App {
         if self.set_rec.update(want, busy, ctx) {
             self.set_widescreen = false;
         }
-        ui.label("Make the instruction table of an official set (a MAME NO CD set or a merged set).");
+        ui.heading("Instruction table from a MAME set");
+        who(
+            ui,
+            "For people who make or check Custom SH2 program files. The table says, part by part, which bytes of a \
+             game's program are instructions; a security cart with key 0 (and Darksoft's Custom SH2 files) needs it. \
+             Build a pack makes it on its own when it writes a game, so use this only to get the table itself, or the \
+             two program files, from your MAME set of the game (a .zip such as sfiii3nr1.zip, or its folder).",
+        );
         ui.add_space(6.0);
         egui::Grid::new("set_source").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Set (.zip or folder)");
@@ -933,11 +1003,17 @@ impl App {
     }
 
     fn tab_convert(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label("Convert a raw program image (the bytes from 06000000 on, 8 or 16 MB) between the two forms.");
+        ui.heading("Convert a program file");
+        who(
+            ui,
+            "For a program of your own, a patched game or homebrew, as one program file: the program as the CPU sees \
+             it, 8 or 16 MB (not a MAME set; \"also write program images\" and \"Take a bank apart\" write such files). \
+             Standard to Custom makes the version for a security cart with key 0; Custom to Standard goes back.",
+        );
         ui.add_space(6.0);
         egui::Grid::new("convert").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Image");
-            path_field(ui, &mut self.conv_image, "a raw program image");
+            path_field(ui, &mut self.conv_image, "one program file, 8 or 16 MB");
             if ui.button("File…").clicked() {
                 pick_file("Choose a raw program image", &mut self.conv_image, Some(("Program image (.bin)", &["bin"])));
             }
@@ -945,9 +1021,9 @@ impl App {
 
             ui.label("Direction");
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.conv_to_standard, false, "Standard → Custom")
+                ui.radio_value(&mut self.conv_to_standard, false, "Standard to Custom")
                     .on_hover_text("The image is a plain program; writes <name>-custom.bin and the table.");
-                ui.radio_value(&mut self.conv_to_standard, true, "Custom → Standard")
+                ui.radio_value(&mut self.conv_to_standard, true, "Custom to Standard")
                     .on_hover_text("The image is in key-0 form; writes <name>-standard.bin and the table.");
             });
             ui.label("");
@@ -979,33 +1055,81 @@ impl App {
     }
 
     fn tab_check(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label("Compare a Custom image with its Standard one. Nothing is written.");
+        ui.heading("Check a Custom SH2 program");
+        who(
+            ui,
+            "For checking someone's table, such as Darksoft's. Compares a Custom SH2 program with its Standard SH2 twin \
+             and lists the instructions the Custom one stores plain (a security cart would run garbage there) and what \
+             it stores encrypted that is not an instruction. Nothing is written.",
+        );
         ui.add_space(6.0);
-        egui::Grid::new("check").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Standard image");
-            path_field(ui, &mut self.check_standard, "the plain program");
-            if ui.button("File…").clicked() {
-                pick_file(
-                    "Choose the Standard image",
-                    &mut self.check_standard,
-                    Some(("Program image (.bin)", &["bin"])),
-                );
-            }
-            ui.end_row();
-
-            ui.label("Custom image");
-            path_field(ui, &mut self.check_custom, "the same program in key-0 form");
-            if ui.button("File…").clicked() {
-                pick_file("Choose the Custom image", &mut self.check_custom, Some(("Program image (.bin)", &["bin"])));
-            }
-            ui.end_row();
+        ui.horizontal(|ui| {
+            ui.label("Compare");
+            ui.radio_value(&mut self.check_from_pack, true, "one bank of a Darksoft pack (both of its program files)");
+            ui.radio_value(&mut self.check_from_pack, false, "two program files");
         });
+        ui.add_space(4.0);
+        if self.check_from_pack {
+            egui::Grid::new("check_pack").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("Pack folder");
+                path_field(ui, &mut self.check_pack, "the folder that holds \"SIMM 1-2\" and \"SIMM 3-6\"");
+                if ui.button("Folder…").clicked() {
+                    pick_folder("Choose the pack folder", &mut self.check_pack);
+                }
+                ui.end_row();
+
+                ui.label("Bank");
+                bank_combo(ui, "check_bank", &mut self.check_bank);
+                ui.label("");
+                ui.end_row();
+            });
+        } else {
+            egui::Grid::new("check").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("Standard program");
+                path_field(ui, &mut self.check_standard, "the plain program, one 8 or 16 MB file");
+                if ui.button("File…").clicked() {
+                    pick_file(
+                        "Choose the Standard program file",
+                        &mut self.check_standard,
+                        Some(("Program image (.bin)", &["bin"])),
+                    );
+                }
+                ui.end_row();
+
+                ui.label("Custom program");
+                path_field(ui, &mut self.check_custom, "the same program in key-0 form, the same size");
+                if ui.button("File…").clicked() {
+                    pick_file(
+                        "Choose the Custom program file",
+                        &mut self.check_custom,
+                        Some(("Program image (.bin)", &["bin"])),
+                    );
+                }
+                ui.end_row();
+            });
+            ui.weak(
+                "A file of a Darksoft pack is not one program: each holds half of every word of eight games. For a \
+                 pack, choose \"one bank of a Darksoft pack\" above.",
+            );
+        }
         ui.add_space(8.0);
-        let ready = !self.check_standard.trim().is_empty() && !self.check_custom.trim().is_empty();
-        if self.run_button(ui, ready, "choose both images first") {
-            let job = Job::Check(CheckArgs {
-                images: vec![self.check_standard.trim().to_string(), self.check_custom.trim().to_string()],
-                ..Default::default()
+        let (ready, missing) = if self.check_from_pack {
+            (!self.check_pack.trim().is_empty(), "choose the pack folder first")
+        } else {
+            (!self.check_standard.trim().is_empty() && !self.check_custom.trim().is_empty(), "choose both files first")
+        };
+        if self.run_button(ui, ready, missing) {
+            let job = Job::Check(if self.check_from_pack {
+                CheckArgs {
+                    pack: Some(self.check_pack.trim().to_string()),
+                    bank: Some(self.check_bank as i64),
+                    ..Default::default()
+                }
+            } else {
+                CheckArgs {
+                    images: vec![self.check_standard.trim().to_string(), self.check_custom.trim().to_string()],
+                    ..Default::default()
+                }
             });
             self.start(job, ctx);
         }
@@ -1013,22 +1137,13 @@ impl App {
 }
 
 impl App {
-    fn tab_pack(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let want = question(&self.td_source, &self.td_rev, self.td_game, Some(self.td_ultrabios));
-        let busy = self.running();
-        if self.td_rec.update(want, busy, ctx) {
-            self.td_widescreen = false;
-        }
-        ui.label(
-            "A Darksoft UltraSIMM pack is the folder that holds \"SIMM 1-2\" and \"SIMM 3-6\"; each of its files holds \
-             8 banks, one game per bank.",
-        );
-        ui.add_space(8.0);
-
-        ui.heading("Bank to MAME set");
-        ui.label(
-            "Takes one bank of a pack apart: bank<N>-standard.bin and bank<N>-custom.bin, and with a game chosen a \
-             folder of MAME chips. This part only reads the pack.",
+    fn tab_apart(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Take a bank apart");
+        who(
+            ui,
+            "For looking inside a pack. Writes one bank's two program files (bank<N>-standard.bin and \
+             bank<N>-custom.bin) and, with a game chosen, a folder of MAME chips as the bank has them, Darksoft's \
+             changes and all. For the widescreen game in MAME, use the MAME / MiSTer tab instead. Only reads the pack.",
         );
         ui.add_space(4.0);
         egui::Grid::new("fd").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
@@ -1078,10 +1193,21 @@ impl App {
             });
             self.start(job, ctx);
         }
+    }
 
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(6.0);
+    fn tab_pack_edit(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let want = question(&self.td_source, &self.td_rev, self.td_game, Some(self.td_ultrabios));
+        let busy = self.running();
+        if self.td_rec.update(want, busy, ctx) {
+            self.td_widescreen = false;
+        }
+        who(
+            ui,
+            "Build a pack does these jobs too, and safely: it writes a new pack folder. The two parts here change the \
+             files of a pack you already have, in place, and have a few more options (graphics from another set, the \
+             SIMM 5 file, SIMM 1's sum byte, hints). Work on a copy of your pack.",
+        );
+        ui.add_space(8.0);
         ui.heading("Set or program into a bank");
         ui.label(
             "Puts an official set, or a plain program of your own, into one bank of a pack: the Standard SH2 program, \
@@ -1278,6 +1404,26 @@ impl App {
                 ui.label("");
                 ui.end_row();
             }
+
+            ui.label("SIMM 5 variant");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cb_variant)
+                    .hint_text("only when the source pack has several SIMM 5 files, e.g. _MakotoFIX")
+                    .desired_width(FIELD)
+                    .min_size(egui::vec2(FIELD, 0.0)),
+            );
+            ui.label("");
+            ui.end_row();
+
+            ui.label("Target's SIMM 5 variant");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.cb_to_variant)
+                    .hint_text("empty: the same as the source's")
+                    .desired_width(FIELD)
+                    .min_size(egui::vec2(FIELD, 0.0)),
+            );
+            ui.label("");
+            ui.end_row();
         });
         if self.cb_bank == 8 {
             ui.weak("Every bank goes to its own number: the target pack becomes a copy of the source pack.");
@@ -1302,8 +1448,8 @@ impl App {
                     Some(self.cb_to_bank as i64 - 1)
                 },
                 no_gfx: self.cb_no_gfx,
-                gfx_variant: None,
-                to_gfx_variant: None,
+                gfx_variant: given(&self.cb_variant),
+                to_gfx_variant: given(&self.cb_to_variant),
                 write: self.cb_write,
             });
             self.cb_write = false;
@@ -1415,11 +1561,12 @@ impl App {
             }
         }
 
-        ui.heading("A new pack, slot by slot");
+        ui.heading("Build a pack for the Darksoft UltraSIMM kit");
         ui.label(
-            "Makes a NEW pack folder with the game of your choice in each of the eight slots (banks). A game works in \
-             any slot, because each slot is a full bank of the same address space. Nothing is overwritten: the pack \
-             you start from is only read, and the new folder must be new or empty.",
+            "Makes a NEW pack folder with the game of your choice in each of the eight slots (banks): games from the \
+             pack you start from, or from your MAME sets, each with the widescreen patch where one fits. A game works \
+             in any slot. Nothing is overwritten: the pack you start from is only read, and the new folder must be new \
+             or empty. A Darksoft pack is the folder that holds \"SIMM 1-2\" and \"SIMM 3-6\".",
         );
         ui.add_space(4.0);
         egui::Grid::new("sl_pack").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
@@ -1586,16 +1733,18 @@ impl App {
             let job = Job::Slots(self.slots_args(write));
             self.start(job, ctx);
         }
+    }
 
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(6.0);
+    fn tab_nos(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading("cps3-nos files from a pack");
         ui.label(
             "Writes the files of a cps3-nos kit (NOS10 to NOS60) from a Darksoft pack: the same eight games in the same \
              order, in that kit's byte order. The program SIMMs come out twice, as _Standard and as _Custom; write the \
              pair that fits the CPU of the cartridge. The pack is only read, and nothing is overwritten. The files \
              were checked against that project's own converter; they have not been run on such a kit.",
+        );
+        ui.weak(
+            "Build a pack can write these files too, for the new pack it makes (\"also write the cps3-nos files\").",
         );
         ui.add_space(4.0);
         egui::Grid::new("tn").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
@@ -1625,55 +1774,151 @@ impl App {
 }
 
 impl App {
+    /// The SIMM 5 files of the MAME tab's pack, read again when the folder changes.
+    fn tm_variant_list(&mut self) -> &[String] {
+        let pack = self.tm_pack.trim().to_string();
+        if self.tm_variants.0 != pack {
+            let mut vs: Vec<String> = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(Path::new(&pack).join("SIMM 3-6")) {
+                for e in rd.flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if let Some(v) = name.strip_prefix("SIMM5_Final").and_then(|r| r.strip_suffix(".bin")) {
+                        vs.push(v.to_string());
+                    }
+                }
+            }
+            vs.sort();
+            self.tm_variants = (pack, vs);
+            self.tm_variant = 0;
+        }
+        &self.tm_variants.1
+    }
+
     fn tab_mame(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let want = question(&self.tm_source, &self.tm_rev, self.tm_game, None);
         let busy = self.running();
+        let want = if self.tm_from_pack { None } else { question(&self.tm_source, &self.tm_rev, self.tm_game, None) };
         self.tm_rec.update(want, busy, ctx);
+        let pack = given(&self.tm_pack).filter(|p| self.tm_from_pack && Path::new(p).is_dir());
+        self.tm_info.update(pack.clone(), busy, ctx);
 
         ui.heading("The widescreen game for MAME and MiSTer");
         ui.label(
-            "Takes your official set, puts the widescreen patch in and writes the program back encrypted with the \
-             game's key: <output>/mame/<set>.zip under MAME's own chip names, with the graphics and the NO CD BIOS chip \
-             of your set. It stops when no patch fits. Not for 2nd Impact (it needs none), Red Earth or 4rd Strike.",
-        );
-        ui.label(
-            "Darksoft's changes are not made here: these emulators run the official BIOS, and the region is read from \
-             the BIOS, as in the official game.",
+            "Makes the widescreen version of a game for MAME, or for the MiSTer with Jotego's jtcps3 core, from your \
+             MAME set of the game or from one bank of a Darksoft pack. Works for New Generation, 3rd Strike and both \
+             JoJo games (2nd Impact has a wide screen setting of its own; not for Red Earth or 4rd Strike).",
         );
         ui.add_space(4.0);
-        egui::Grid::new("tm_source").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Set (.zip or folder)");
-            path_field(ui, &mut self.tm_source, "your MAME set of the game");
-            ui.horizontal(|ui| {
-                if ui.button("File…").clicked() {
-                    pick_file("Choose a MAME set (.zip)", &mut self.tm_source, Some(("MAME set (.zip)", &["zip"])));
-                }
-                if ui.button("Folder…").clicked() {
-                    pick_folder("Choose the folder of a MAME set", &mut self.tm_source);
-                }
-            });
-            ui.end_row();
+        ui.horizontal(|ui| {
+            ui.label("Take the game from");
+            ui.radio_value(&mut self.tm_from_pack, false, "a MAME set");
+            ui.radio_value(&mut self.tm_from_pack, true, "a bank of a Darksoft pack");
         });
-        self.tm_rec.show_lines(ui, &self.tm_source);
         ui.add_space(4.0);
-        egui::Grid::new("tm").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Revision");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.tm_rev)
-                    .hint_text("only when the set holds several, e.g. 990608")
-                    .desired_width(FIELD)
-                    .min_size(egui::vec2(FIELD, 0.0)),
-            );
-            ui.label("");
-            ui.end_row();
+        if self.tm_from_pack {
+            egui::Grid::new("tm_pack").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("Pack folder");
+                path_field(ui, &mut self.tm_pack, "the folder that holds \"SIMM 1-2\" and \"SIMM 3-6\" (only read)");
+                if ui.button("Folder…").clicked() {
+                    pick_folder("Choose the pack folder", &mut self.tm_pack);
+                }
+                ui.end_row();
 
-            ui.label("Game");
-            game_combo(ui, "tm_game", &mut self.tm_game, "from the chip names");
-            ui.label("");
-            ui.end_row();
+                ui.label("Bank");
+                let banks = if self.tm_info.current() { self.tm_info.banks.clone() } else { Vec::new() };
+                let shown = |k: usize| match banks.get(k) {
+                    Some((text, fits)) => {
+                        format!("{k}: {text}{}", if *fits { "; a widescreen patch fits" } else { "" })
+                    }
+                    None => k.to_string(),
+                };
+                egui::ComboBox::from_id_salt("tm_bank")
+                    .width(FIELD)
+                    .truncate()
+                    .selected_text(shown(self.tm_bank))
+                    .show_ui(ui, |ui| {
+                        for k in 0..8usize {
+                            ui.selectable_value(&mut self.tm_bank, k, shown(k));
+                        }
+                    });
+                ui.label("");
+                ui.end_row();
+            });
+            if given(&self.tm_pack).is_none() {
+                ui.weak("Choose the pack; the list of banks then says what each holds.");
+            } else if pack.is_none() {
+                ui.weak("No such folder.");
+            } else if !self.tm_info.current() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("looking at the pack");
+                });
+            } else if let Some(e) = &self.tm_info.error {
+                ui.label(e);
+            }
+            let variants = self.tm_variant_list().to_vec();
+            if variants.len() > 1 {
+                egui::Grid::new("tm_variant_row").num_columns(2).min_col_width(LABELS).spacing([10.0, 6.0]).show(
+                    ui,
+                    |ui| {
+                        ui.label("SIMM 5 file");
+                        let shown = |k: usize| match k {
+                            0 => "whichever (the run stops if they differ in this bank)".to_string(),
+                            k => format!("SIMM5_Final{}.bin", variants[k - 1]),
+                        };
+                        egui::ComboBox::from_id_salt("tm_variant")
+                            .width(360.0)
+                            .selected_text(shown(self.tm_variant))
+                            .show_ui(ui, |ui| {
+                                for k in 0..=variants.len() {
+                                    ui.selectable_value(&mut self.tm_variant, k, shown(k));
+                                }
+                            });
+                        ui.end_row();
+                    },
+                );
+            }
+        } else {
+            egui::Grid::new("tm_source").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("Set (.zip or folder)");
+                path_field(ui, &mut self.tm_source, "your MAME set of the game, e.g. sfiii3nr1.zip");
+                ui.horizontal(|ui| {
+                    if ui.button("File…").clicked() {
+                        pick_file("Choose a MAME set (.zip)", &mut self.tm_source, Some(("MAME set (.zip)", &["zip"])));
+                    }
+                    if ui.button("Folder…").clicked() {
+                        pick_folder("Choose the folder of a MAME set", &mut self.tm_source);
+                    }
+                });
+                ui.end_row();
+            });
+            self.tm_rec.show_lines(ui, &self.tm_source);
+            ui.add_space(4.0);
+            egui::Grid::new("tm").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("Revision");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.tm_rev)
+                        .hint_text("only when the set holds several, e.g. 990608")
+                        .desired_width(FIELD)
+                        .min_size(egui::vec2(FIELD, 0.0)),
+                );
+                ui.label("");
+                ui.end_row();
 
+                ui.label("Game");
+                game_combo(ui, "tm_game", &mut self.tm_game, "from the chip names");
+                ui.label("");
+                ui.end_row();
+            });
+        }
+        ui.add_space(4.0);
+        egui::Grid::new("tm_out").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Set with the BIOS chip");
-            path_field(ui, &mut self.tm_bios, "empty: the set itself; a set of yours that has the NO CD BIOS chip");
+            let hint = if self.tm_from_pack {
+                "a MAME set of yours with the game's NO CD BIOS chip (a pack has none)"
+            } else {
+                "empty: the set itself; or a set of yours that has the NO CD BIOS chip"
+            };
+            path_field(ui, &mut self.tm_bios, hint);
             ui.horizontal(|ui| {
                 if ui.button("File…").clicked() {
                     pick_file(
@@ -1689,40 +1934,80 @@ impl App {
             ui.end_row();
 
             ui.label("Output folder");
-            path_field(ui, &mut self.tm_out, "where the mame (and mister) folders go");
+            path_field(ui, &mut self.tm_out, "where the mame and mister folders go");
             if ui.button("Folder…").clicked() {
                 pick_folder("Choose the output folder", &mut self.tm_out);
             }
             ui.end_row();
+
+            ui.label("Write");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.tm_format, Format::Mame, "MAME")
+                    .on_hover_text("<output>/mame/<set>.zip under MAME's own chip names.");
+                ui.radio_value(&mut self.tm_format, Format::Mister, "MiSTer").on_hover_text(
+                    "<output>/mister: an MRA for Jotego's jtcps3 core, its zip, and a README.txt that says where they \
+                     go on the SD card. Needs the NO CD BIOS chip.",
+                );
+                ui.radio_value(&mut self.tm_format, Format::Both, "both");
+            });
+            ui.label("");
+            ui.end_row();
         });
-        ui.add_space(4.0);
-        ui.checkbox(&mut self.tm_mister, "also write the MiSTer files").on_hover_text(
-            "<output>/mister: an MRA for Jotego's jtcps3 core, its zip, and a README.txt that says where they go on \
-             the SD card. They need the NO CD BIOS chip.",
-        );
+        if self.tm_from_pack {
+            ui.weak(
+                "From a pack, Darksoft's changes for his BIOS are taken out again, so the game runs on the official \
+                 BIOS of the emulator. The BIOS chip is needed for MiSTer, and for New Generation (its game code is \
+                 read from the chip); for MAME alone, MAME can take it from your own set of the game.",
+            );
+        } else {
+            ui.weak("Darksoft's changes are not made here: the region is read from the BIOS, as in the official game.");
+        }
         ui.add_space(6.0);
-        let ready = !self.tm_source.trim().is_empty() && !self.tm_out.trim().is_empty();
-        if self.run_button(ui, ready, "choose a set and an output folder first") {
-            let job = Job::ToMame(ToMameArgs {
-                source: self.tm_source.trim().to_string(),
-                out: self.tm_out.trim().to_string(),
-                game: game_name(self.tm_game),
-                rev: given(&self.tm_rev),
-                bios: given(&self.tm_bios),
-                mister: self.tm_mister,
-                patches: None,
+        let needs_bios = self.tm_from_pack && self.tm_format != Format::Mame && self.tm_bios.trim().is_empty();
+        let source = if self.tm_from_pack { &self.tm_pack } else { &self.tm_source };
+        let ready = !source.trim().is_empty() && !self.tm_out.trim().is_empty() && !needs_bios;
+        let missing = if needs_bios {
+            "the MiSTer files need the BIOS chip: choose a set of yours that has it"
+        } else if self.tm_from_pack {
+            "choose the pack and an output folder first"
+        } else {
+            "choose a set and an output folder first"
+        };
+        if self.run_button(ui, ready, missing) {
+            let job = Job::ToMame(if self.tm_from_pack {
+                let variant = self.tm_variants.1.get(self.tm_variant.wrapping_sub(1)).cloned();
+                ToMameArgs {
+                    source: self.tm_pack.trim().to_string(),
+                    out: self.tm_out.trim().to_string(),
+                    bank: Some(self.tm_bank as i64),
+                    gfx_variant: if self.tm_variant == 0 { None } else { variant },
+                    bios: given(&self.tm_bios),
+                    format: Some(self.tm_format.arg().to_string()),
+                    ..Default::default()
+                }
+            } else {
+                ToMameArgs {
+                    source: self.tm_source.trim().to_string(),
+                    out: self.tm_out.trim().to_string(),
+                    game: game_name(self.tm_game),
+                    rev: given(&self.tm_rev),
+                    bios: given(&self.tm_bios),
+                    format: Some(self.tm_format.arg().to_string()),
+                    ..Default::default()
+                }
             });
             self.start(job, ctx);
         }
+    }
 
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(6.0);
+    fn tab_keyzero(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading("Test folder for MAME's key-0 machine (Custom SH2)");
-        ui.label(
-            "Makes a folder for MAME's dead-cart machine (sfiii2n) from a Custom image, its table and a key-0 BIOS, and \
-             an audit script: run with it, MAME reports every halfword the CPU executed that the table does not call an \
-             instruction, and every instruction halfword the program read as data. The report says how to start MAME.",
+        who(
+            ui,
+            "For testing a table. Makes a folder for MAME's dead-cart machine (sfiii2n) from a Custom SH2 program \
+             file, its table and a key-0 BIOS, and an audit script: run with it, MAME reports every halfword the CPU \
+             executed that the table does not call an instruction, and every instruction halfword the program read as \
+             data. The report says how to start MAME.",
         );
         ui.add_space(4.0);
         egui::Grid::new("km").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
@@ -1793,18 +2078,34 @@ impl eframe::App for App {
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Set, "From an official set");
-                ui.selectable_value(&mut self.tab, Tab::Convert, "Convert");
-                ui.selectable_value(&mut self.tab, Tab::Check, "Check");
-                ui.selectable_value(&mut self.tab, Tab::Pack, "Darksoft pack");
-                ui.selectable_value(&mut self.tab, Tab::Slots, "Slots");
-                ui.selectable_value(&mut self.tab, Tab::Mame, "MAME / MiSTer");
+                ui.selectable_value(&mut self.tab, Tab::Slots, "Build a pack")
+                    .on_hover_text("A new Darksoft pack with the games of your choice, widescreen where a patch fits.");
+                ui.selectable_value(&mut self.tab, Tab::Mame, "MAME / MiSTer")
+                    .on_hover_text("The widescreen game for MAME or the MiSTer, from a MAME set or a pack.");
+                ui.selectable_value(&mut self.tab, Tab::Nos, "cps3-nos")
+                    .on_hover_text("The files of a cps3-nos kit from a Darksoft pack.");
+                ui.selectable_value(&mut self.tab, Tab::Advanced, "Advanced").on_hover_text(
+                    "Tools for people who make or check program files: tables, conversions, checks, packs edited in \
+                     place.",
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("About / how it works").clicked() {
                         self.show_about = true;
                     }
                 });
             });
+            if self.tab == Tab::Advanced {
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(12.0);
+                    ui.selectable_value(&mut self.adv, Adv::Table, "Instruction table");
+                    ui.selectable_value(&mut self.adv, Adv::Convert, "Convert a program file");
+                    ui.selectable_value(&mut self.adv, Adv::Check, "Check");
+                    ui.selectable_value(&mut self.adv, Adv::PackEdit, "Edit a pack in place");
+                    ui.selectable_value(&mut self.adv, Adv::Apart, "Take a bank apart");
+                    ui.selectable_value(&mut self.adv, Adv::KeyZero, "MAME key-0 test");
+                });
+            }
             ui.add_space(4.0);
         });
 
@@ -1830,15 +2131,19 @@ impl eframe::App for App {
 
         egui::CentralPanel::default_margins().show(ui, |ui| {
             // every tab keeps its own place
-            egui::ScrollArea::vertical().id_salt(self.tab as u8).auto_shrink([false, false]).show(ui, |ui| match self
-                .tab
-            {
-                Tab::Set => self.tab_set(ui, &ctx),
-                Tab::Convert => self.tab_convert(ui, &ctx),
-                Tab::Check => self.tab_check(ui, &ctx),
-                Tab::Pack => self.tab_pack(ui, &ctx),
+            let place = (self.tab as u8, if self.tab == Tab::Advanced { self.adv as u8 } else { 0 });
+            egui::ScrollArea::vertical().id_salt(place).auto_shrink([false, false]).show(ui, |ui| match self.tab {
                 Tab::Slots => self.tab_slots(ui, &ctx),
                 Tab::Mame => self.tab_mame(ui, &ctx),
+                Tab::Nos => self.tab_nos(ui, &ctx),
+                Tab::Advanced => match self.adv {
+                    Adv::Table => self.tab_set(ui, &ctx),
+                    Adv::Convert => self.tab_convert(ui, &ctx),
+                    Adv::Check => self.tab_check(ui, &ctx),
+                    Adv::PackEdit => self.tab_pack_edit(ui, &ctx),
+                    Adv::Apart => self.tab_apart(ui, &ctx),
+                    Adv::KeyZero => self.tab_keyzero(ui, &ctx),
+                },
             });
         });
 

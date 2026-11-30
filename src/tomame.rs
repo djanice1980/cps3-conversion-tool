@@ -11,10 +11,11 @@
 //!   BIOS, SIMM 1, 3, 4, 5, 2, 6.
 
 use crate::crypt::mask_table;
-use crate::pack::{Chips, is_zip, read_gfx_chips};
+use crate::kit::{BIOS_ID, family_code, undo_darksoft_changes};
+use crate::pack::{Chips, NBANK, bin_files, is_zip, pack_gfx_read, pack_program_read, read_gfx_chips, suffix};
 use crate::sh2map::BASE;
 use crate::table::{GAMES, Key, Log, be16, bytes_of, game, read_set};
-use crate::widescreen::{SIMM, as_plain, identify};
+use crate::widescreen::{SIMM, State, as_plain, identify, load_patches, patch_state, with_changes};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -518,22 +519,178 @@ fn bios_plain_ok(plain: &[u8]) -> bool {
 
 #[derive(Default, Clone)]
 pub struct ToMameArgs {
-    /// Your MAME set of the game (.zip or folder).
+    /// Your MAME set of the game (.zip or folder), or a Darksoft pack folder (with `bank`).
     pub source: String,
     /// The folder to write into.
     pub out: String,
     pub game: Option<String>,
     pub rev: Option<String>,
+    /// The bank of the pack, 0 to 7.
+    pub bank: Option<i64>,
+    /// Which SIMM 5 file of the pack when it has several that differ in the bank.
+    pub gfx_variant: Option<String>,
     /// A set of yours to take the NO CD BIOS chip from, when the source has none.
     pub bios: Option<String>,
-    /// Also write the MiSTer files (MRA and zip).
+    /// What to write: "mame", "mister" or "both" (None: "mame", or "both" with `mister`).
+    pub format: Option<String>,
+    /// The same as format "both".
     pub mister: bool,
     /// A folder with the patch files; None: the ones built in.
     pub patches: Option<String>,
 }
 
-/// An official set with the widescreen patch as a MAME NO CD set, and with `mister` as MiSTer files.
+fn nonempty(s: &Option<String>) -> Option<&str> {
+    s.as_deref().filter(|x| !x.is_empty())
+}
+
+/// Whether a folder is a Darksoft pack: it holds "SIMM 1-2".
+fn is_pack(path: &str) -> bool {
+    Path::new(path).join("SIMM 1-2").is_dir()
+}
+
+/// The bank's graphics chips; where the pack has several files for a SIMM and no variant is named, the files must
+/// hold the same bytes for this bank.
+fn pack_gfx_for(pack: &str, bank: usize, variant: Option<&str>, log: Log) -> Result<Chips, String> {
+    let stem = "SIMM5_Final";
+    let vs: Vec<String> =
+        bin_files(&Path::new(pack).join("SIMM 3-6"), stem).iter().map(|f| suffix(f, stem).to_string()).collect();
+    if variant.is_some() || vs.len() < 2 {
+        return pack_gfx_read(pack, bank, variant);
+    }
+    let mut chips: Vec<Chips> = Vec::new();
+    for v in &vs {
+        chips.push(pack_gfx_read(pack, bank, Some(v))?);
+    }
+    if chips[1..].iter().any(|c| *c != chips[0]) {
+        return Err(format!(
+            "to-mame: the pack has several SIMM 5 files and they differ in bank {bank}: say which with --gfx-variant ({})",
+            vs.iter().map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    log(&format!("graphics: the pack's SIMM 5 files ({}) hold the same bytes for bank {bank}", vs.join(", ")));
+    Ok(chips.swap_remove(0))
+}
+
+/// (plain program with the widescreen patch, its MAME set, the graphics chips) from bank `bank` of a Darksoft pack:
+/// his program with his changes for his BIOS taken out again.
+fn pack_for_mame(a: &ToMameArgs, log: Log) -> Result<(Vec<u8>, &'static Conf, Chips), String> {
+    if nonempty(&a.game).is_some() || nonempty(&a.rev).is_some() {
+        return Err("to-mame: --game and --rev are for a MAME set; a bank of a pack says what it is itself".to_string());
+    }
+    let bank = match a.bank {
+        Some(b) if (0..NBANK as i64).contains(&b) => b as usize,
+        _ => return Err("to-mame: a Darksoft pack needs --bank, 0 to 7".to_string()),
+    };
+    let std_img = pack_program_read(&a.source, bank, "Standard")?;
+    log(&format!("{}, bank {bank}: the Standard SH2 program", a.source));
+    let patches = match nonempty(&a.patches) {
+        None => load_patches(None)?,
+        Some(dir) if Path::new(dir).is_dir() => load_patches(Some(dir))?,
+        Some(_) => Vec::new(),
+    };
+    let found = patches.iter().find_map(|p| match patch_state(&std_img, &p.runs).0 {
+        s @ (State::Fits | State::Applied) => Some((p, s)),
+        State::No => None,
+    });
+    let Some((patch, state)) = found else {
+        return Err(format!(
+            "to-mame: no widescreen patch fits bank {bank}, and none is in it; nothing written (to-mame makes the \
+             widescreen games only, and 2nd Impact has a wide screen setting of its own; pack-list says what each bank \
+             holds)"
+        ));
+    };
+    log(&format!(
+        "widescreen patch: {} {} (made for {})",
+        patch.name,
+        if state == State::Applied { "is already in this program" } else { "fits this program" },
+        patch.label
+    ));
+    let Some(conf) = MAME_SETS.iter().find(|c| c.patch == patch.name) else {
+        return Err(format!("to-mame: {} Nothing written", no_mame_set(patch.name)));
+    };
+    let fam = conf.key;
+    let keys = game(fam).and_then(|g| g.key).ok_or_else(|| format!("to-mame: no key for {fam}"))?;
+    let mut code: Option<Vec<u8>> = family_code(fam).map(|c| c.to_vec());
+    if let Some(bios) = nonempty(&a.bios)
+        && let Some((_, data, _)) = find_bios(bios, fam)?
+    {
+        let plain = crypt_words(&data, 0, keys);
+        if let Some(id) = plain.get(BIOS_ID..BIOS_ID + 8)
+            && &id[..4] == b"CAP-"
+            && id[7] == b'-'
+        {
+            code = Some(id[4..7].to_vec());
+        }
+    }
+    let Some(code) = code else {
+        return Err(format!(
+            "to-mame: the BIOS checks the game code in the program's cart ID, and the code of {} is not known here: \
+             name a set of yours with its NO CD BIOS chip with --bios, and the code is read from that chip",
+            game(fam).map(|g| g.title).unwrap_or(fam)
+        ));
+    };
+    let (changes, notes) = undo_darksoft_changes(fam, &std_img, Some(patch.name), Some(&code));
+    log(&format!(
+        "Darksoft's changes for his BIOS taken out: {} halfwords{}",
+        changes.len(),
+        if changes.is_empty() { " (none found)" } else { "" }
+    ));
+    for line in &notes {
+        log(&format!("  {line}"));
+    }
+    let mut plain = with_changes(std_img, Key::Plain, &changes)?;
+    if patch_state(&plain, &patch.runs).0 != state {
+        return Err(format!("to-mame: {} no longer fits once his changes are out; nothing written", patch.name));
+    }
+    if state == State::Fits {
+        for r in &patch.runs {
+            let end = r.off + r.new.len();
+            if end > plain.len() {
+                return Err(format!("to-mame: {} reaches past the end of this program", patch.name));
+            }
+            plain[r.off..end].copy_from_slice(&r.new);
+        }
+        log(&format!(
+            "  applied: {} bytes at {} places",
+            patch.runs.iter().map(|r| r.new.len()).sum::<usize>(),
+            patch.runs.len()
+        ));
+    }
+    let gfx = pack_gfx_for(&a.source, bank, nonempty(&a.gfx_variant), log)?;
+    Ok((plain, conf, gfx))
+}
+
+/// An official set, or a bank of a Darksoft pack, with the widescreen patch as a MAME NO CD set and as MiSTer files
+/// (`format`).
 pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
+    let fmt = match (nonempty(&a.format), a.mister) {
+        (Some(f), true) if f != "both" => {
+            return Err("to-mame: --mister is --format both; leave one of them out".to_string());
+        }
+        (Some(f @ ("mame" | "mister" | "both")), _) => f,
+        (Some(f), _) => {
+            return Err(format!("argument --format: invalid choice: '{f}' (choose from mame, mister, both)"));
+        }
+        (None, true) => "both",
+        (None, false) => "mame",
+    };
+    if is_pack(&a.source) {
+        let (plain, conf, gfx) = pack_for_mame(a, log)?;
+        let keys = game(conf.key).and_then(|g| g.key).ok_or_else(|| format!("to-mame: no key for {}", conf.key))?;
+        let title = format!("{} [Darksoft pack, bank {}]", conf.title, a.bank.unwrap_or(0));
+        let origin = format!(
+            "tools/cps3table.py from bank {} of your\n     Darksoft pack: his program with his changes for his BIOS taken \
+             out and the widescreen patch, the region read from the BIOS",
+            a.bank.unwrap_or(0)
+        );
+        return write_set(a, &plain, conf, keys, gfx, nonempty(&a.bios), fmt, &title, &origin, log);
+    }
+    if a.bank.is_some() || a.gfx_variant.is_some() {
+        return Err(format!(
+            "to-mame: --bank and --gfx-variant are for a Darksoft pack, and {} is not one (no \"SIMM 1-2\" in it)",
+            a.source
+        ));
+    }
     let (pre, stored) = read_set(&a.source, a.rev.as_deref(), log)?;
     let name = a.game.clone().filter(|g| !g.is_empty()).unwrap_or_else(|| pre.clone());
     let Some(g) = game(&name) else {
@@ -591,6 +748,30 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
         patch.runs.iter().map(|r| r.new.len()).sum::<usize>(),
         patch.runs.len()
     ));
+    let gfx = read_gfx_chips(&a.source)?;
+    let bios_from = nonempty(&a.bios).unwrap_or(&a.source);
+    let title = format!("{} [official program]", conf.title);
+    let origin = "tools/cps3table.py from your own\n     set: the official program with the widescreen patch, the region read \
+                  from the BIOS";
+    write_set(a, &plain, conf, keys, gfx, Some(bios_from), fmt, &title, origin, log)
+}
+
+/// The MAME set (fmt "mame" or "both") and the MiSTer files (fmt "mister" or "both") of a plain program with the
+/// widescreen patch in it. bios_from: where to look for the NO CD BIOS chip (None: nowhere).
+#[allow(clippy::too_many_arguments)]
+fn write_set(
+    a: &ToMameArgs,
+    plain: &[u8],
+    conf: &Conf,
+    keys: (u32, u32),
+    mut gfx: Chips,
+    bios_from: Option<&str>,
+    fmt: &str,
+    title: &str,
+    origin: &str,
+    log: Log,
+) -> Result<(), String> {
+    let fam = conf.key;
     let has = |simm: u8| chips_of(fam, simm) != 0;
     if has(2) && plain.len() < 2 * SIMM {
         return Err(format!("to-mame: MAME set {} has two program SIMMs and this set holds one", conf.mame));
@@ -600,7 +781,7 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
         Some(slot) => slot.1 = data,
         None => files.push((name, data)),
     };
-    let enc = crypt_words(&plain, BASE, keys);
+    let enc = crypt_words(plain, BASE, keys);
     let rows = enc.len() / 4;
     for simm in 1..=2u8 {
         if has(simm) {
@@ -611,7 +792,6 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
             }
         }
     }
-    let mut gfx: Chips = read_gfx_chips(&a.source)?;
     for &(simm, n) in machine(fam) {
         for i in 0..(if simm > 2 { n } else { 0 }) {
             let Some(at) = gfx.iter().position(|(c, _)| *c == (simm, i)) else {
@@ -623,25 +803,37 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
             put(&mut files, format!("{fam}-simm{simm}.{i}"), std::mem::take(&mut gfx[at].1));
         }
     }
-    let bios_from = a.bios.as_deref().filter(|b| !b.is_empty()).unwrap_or(&a.source);
-    match find_bios(bios_from, fam)? {
-        Some((crc, data, member)) => {
+    let found = match bios_from {
+        Some(from) => find_bios(from, fam)?,
+        None => None,
+    };
+    let ones = BIOSES.iter().filter(|(_, f, _)| *f == fam).map(|(_, _, w)| *w).collect::<Vec<&str>>().join(", ");
+    match (found, bios_from) {
+        (Some((crc, data, member)), from) => {
             put(&mut files, bios_name(fam).to_string(), data);
             let what = BIOSES.iter().find(|(c, _, _)| *c == crc).map(|(_, _, w)| *w).unwrap_or("");
-            log(&format!("BIOS: {member} from {bios_from} ({what}), written as {}", bios_name(fam)));
+            log(&format!("BIOS: {member} from {} ({what}), written as {}", from.unwrap_or(""), bios_name(fam)));
         }
-        None if a.mister => {
-            let ones: Vec<&str> = BIOSES.iter().filter(|(_, f, _)| *f == fam).map(|(_, _, w)| *w).collect();
+        (None, Some(from)) if fmt != "mame" => {
             return Err(format!(
-                "to-mame: no NO CD BIOS chip of this game in {bios_from}; the MiSTer files need one. Name a set of yours \
-                 that has it with --bios ({})",
-                ones.join(", ")
+                "to-mame: no NO CD BIOS chip of this game in {from}; the MiSTer files need one. Name a set of yours \
+                 that has it with --bios ({ones})"
             ));
         }
-        None => log(&format!(
-            "BIOS: none in {bios_from}; the set is written without one, and MAME then takes the BIOS chip from your own \
+        (None, None) if fmt != "mame" => {
+            return Err(format!(
+                "to-mame: the MiSTer files need the NO CD BIOS chip of this game, and a Darksoft pack has none (his \
+                 BIOS is his own): name a MAME set of yours that has it with --bios ({ones})"
+            ));
+        }
+        (None, Some(from)) => log(&format!(
+            "BIOS: none in {from}; the set is written without one, and MAME then takes the BIOS chip from your own \
              set of the game (give both folders in -rompath), or name a set with --bios"
         )),
+        (None, None) => log(
+            "BIOS: none (a Darksoft pack has none of the official ones); the set is written without one, and MAME then \
+             takes the BIOS chip from your own set of the game (give both folders in -rompath), or name a set with --bios",
+        ),
     }
     // the chips must decrypt back to the patched program
     let simm_of = |program: &[u8], simm: u8| -> Vec<u8> {
@@ -657,7 +849,7 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
                     enc[4 * k + i] = b;
                 }
             }
-            if crypt_words(&enc, BASE + (simm as u32 - 1) * SIMM as u32, keys) != simm_of(&plain, simm) {
+            if crypt_words(&enc, BASE + (simm as u32 - 1) * SIMM as u32, keys) != simm_of(plain, simm) {
                 return Err(
                     "to-mame: internal check failed (the chips do not decrypt to the program); nothing written"
                         .to_string(),
@@ -666,30 +858,29 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
         }
     }
     let io = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
-    let d = Path::new(&a.out).join("mame");
-    std::fs::create_dir_all(&d).map_err(|e| io(&d, e))?;
-    let zip_path = d.join(format!("{}.zip", conf.mame));
-    write_zip(&zip_path, &files)?;
-    log(&format!("written: {} ({} chips; MAME set {})", zip_path.display(), files.len(), conf.mame));
-    log(
-        "to run it (its OWN nvram folder matters: MAME keeps a copy of the program SIMMs in nvram/<set> and boots from that \
-         copy afterwards, so a folder shared with the unpatched game runs whichever was there first):",
-    );
-    log(&format!("  mame {} -rompath \"{}\" -nvram_directory \"{}/nvram\"", conf.mame, d.display(), d.display()));
-    log(
-        "MAME says the program chips have wrong checksums; that is expected. Widescreen: service menu (F2), SCREEN MODE, \
-         WIDE, save.",
-    );
-    if !a.mister {
+    if fmt != "mister" {
+        let d = Path::new(&a.out).join("mame");
+        std::fs::create_dir_all(&d).map_err(|e| io(&d, e))?;
+        let zip_path = d.join(format!("{}.zip", conf.mame));
+        write_zip(&zip_path, &files)?;
+        log(&format!("written: {} ({} chips; MAME set {})", zip_path.display(), files.len(), conf.mame));
+        log(
+            "to run it (its OWN nvram folder matters: MAME keeps a copy of the program SIMMs in nvram/<set> and boots from \
+             that copy afterwards, so a folder shared with the unpatched game runs whichever was there first):",
+        );
+        log(&format!("  mame {} -rompath \"{}\" -nvram_directory \"{}/nvram\"", conf.mame, d.display(), d.display()));
+        log(
+            "MAME says the program chips have wrong checksums; that is expected. Widescreen: service menu (F2), SCREEN \
+             MODE, WIDE, save.",
+        );
+    }
+    if fmt == "mame" {
         return Ok(());
     }
-    let title = format!("{} [official program]", conf.title);
     let zname = format!("{}.zip", conf.id);
-    let origin = "tools/cps3table.py from your own\n     set: the official program with the widescreen patch, the region read \
-                  from the BIOS";
-    let stream = assemble(&mra_text(conf, &title, keys, &zname, &files, &"0".repeat(32), origin)?, &files)?;
+    let stream = assemble(&mra_text(conf, title, keys, &zname, &files, &"0".repeat(32), origin)?, &files)?;
     let sum = md5(&stream);
-    let text = mra_text(conf, &title, keys, &zname, &files, &sum, origin)?;
+    let text = mra_text(conf, title, keys, &zname, &files, &sum, origin)?;
     for simm in 1..=2u8 {
         if has(simm) {
             let k = STREAM.iter().position(|&s| s == simm).unwrap_or(0);
@@ -700,7 +891,7 @@ pub fn cmd_to_mame(a: &ToMameArgs, log: Log) -> Result<(), String> {
                 pair.swap(0, 1);
             }
             if raw.len() != SIMM
-                || crypt_words(&raw, BASE + (simm as u32 - 1) * SIMM as u32, keys) != simm_of(&plain, simm)
+                || crypt_words(&raw, BASE + (simm as u32 - 1) * SIMM as u32, keys) != simm_of(plain, simm)
             {
                 return Err("to-mame: internal check failed (the MRA does not assemble to the program)".to_string());
             }

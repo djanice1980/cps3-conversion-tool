@@ -25,7 +25,8 @@ cps3table: which halfwords of a CPS-3 program are instructions, from a dump of t
   cps3table slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
                   [--nos DIR] [--write]
   cps3table to-nos <pack dir> --out DIR
-  cps3table to-mame <set> --out DIR [--mister] [--bios SET]
+  cps3table to-mame <set> --out DIR [--format mame|mister|both] [--bios SET]
+  cps3table to-mame <pack dir> --bank N --out DIR [--format mame|mister|both] [--bios SET]
   cps3table check <Standard image> <Custom image> [--list N]
   cps3table check --pack <Darksoft pack dir> --bank <0-7> [--list N]
 
@@ -140,16 +141,23 @@ to-nos    write the files of a cps3-nos kit (github.com/herzmx/cps3-nos; NOS10 t
           pack only (every file of it is checked for its size first), and overwrites nothing.
             --out DIR           the folder to write the NOS files into
 to-mame   make the widescreen game for an emulator of the board with its real key: MAME's ordinary machines
-          and the MiSTer core. It takes your official set, puts the widescreen patch in (it stops when
-          none fits) and writes the program back encrypted with the game's key, as <out>/mame/<set>.zip
-          under MAME's own chip names, with the graphics and the NO CD BIOS chip of your set. Darksoft's
-          changes are NOT made here: the region stays where the official game reads it. Not for Red Earth
-          and not for 4rd Strike.
+          and the MiSTer core. It takes your official set, or one bank of a Darksoft pack, puts the
+          widescreen patch in (it stops when none fits; a bank that has it already is taken as it is) and
+          writes the program back encrypted with the game's key, as <out>/mame/<set>.zip under MAME's own
+          chip names, with the graphics and the NO CD BIOS chip of your set. Darksoft's changes are NOT
+          made here, and from a pack they are taken out again: the region is read where the official game
+          reads it, and the cart ID carries the game code the official BIOS checks. Not for Red Earth and
+          not for 4rd Strike.
             --out DIR           the folder to write into
-            --game NAME, --rev TEXT    as for table
+            --game NAME, --rev TEXT    as for table (a set only)
+            --bank N            the bank of the pack, 0 to 7 (a pack only)
+            --gfx-variant S     which SIMM 5 file of the pack when it has several that differ in the bank
             --bios SET          a set of yours to take the NO CD BIOS chip from, when the source has none
-            --mister            also write <out>/mister: an MRA for Jotego's jtcps3 core, its zip and a
-                                README.txt that says where they go on the SD card
+                                (a pack has none; New Generation from a pack needs it for the game code)
+            --format F          mame (default): <out>/mame; mister: <out>/mister, an MRA for Jotego's
+                                jtcps3 core, its zip and a README.txt that says where they go on the SD
+                                card (needs the BIOS chip); both
+            --mister            the same as --format both
             --patches DIR       where the patch files are (default: the ones built into this program)
 
 table, convert and to-darksoft also take hints, each of which may be given more than once:
@@ -405,15 +413,29 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
             cmd_to_nos(&a, log).map_err(Fail::Run)
         }
         "to-mame" => {
-            let spec = Spec { options: &["out", "game", "rev", "bios", "patches"], switches: &["mister"] };
+            let spec = Spec {
+                options: &["out", "game", "rev", "bank", "gfx-variant", "bios", "format", "patches"],
+                switches: &["mister"],
+            };
             let p = parse(rest, &spec).map_err(usage)?;
             positionals(&p, &["source"]).map_err(usage)?;
+            let format = p.last("format");
+            if let Some(f) = &format
+                && !["mame", "mister", "both"].contains(&f.as_str())
+            {
+                return Err(Fail::Usage(format!(
+                    "argument --format: invalid choice: '{f}' (choose from mame, mister, both)"
+                )));
+            }
             let a = ToMameArgs {
                 source: p.positional[0].clone(),
                 out: required(&p, "out").map_err(usage)?,
                 game: game_choice(&p).map_err(usage)?,
                 rev: p.last("rev"),
+                bank: number(&p, "bank").map_err(usage)?,
+                gfx_variant: p.last("gfx-variant"),
                 bios: p.last("bios"),
+                format,
                 mister: p.switch("mister"),
                 patches: p.last("patches"),
             };

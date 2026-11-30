@@ -165,6 +165,153 @@ pub fn darksoft_changes(game: Option<&str>, image: &[u8]) -> (Vec<Change>, Vec<S
     (out.into_iter().map(|(a, (o, n))| (a, o, n)).collect(), notes)
 }
 
+/// The cart ID at 067FFFE0 matters at boot: the BIOS compares its first 8 bytes ("CAP-JJM-") with its own ID at 1FEC0
+/// and stops at "There is not enough memory installed on the PCB" when they differ (the number after the second dash
+/// is not compared). That is why his banks all say 33S-1, the code of his 3rd Strike BIOS. The whole ID of a revision,
+/// by the widescreen patch made for it, where an official set of that revision was at hand (read from its program):
+const OFFICIAL_CART_ID: [(&str, &[u8]); 5] = [
+    ("bank5-sfiii-3rd-strike", b"33S-1"),
+    ("bank6-sfiii-makoto-fix", b"33S-2"),
+    ("jojos-venture-990128", b"JJK-161"),
+    ("jojos-bizarre-adventure-990927", b"JJM-120"),
+    ("jojos-bizarre-adventure-991015", b"JJM-121"),
+];
+
+/// The game code of each key family, from those programs and their BIOSes. New Generation's is not known here: it
+/// is read from the BIOS given (BIOS_ID in the decrypted BIOS).
+pub fn family_code(game: &str) -> Option<&'static [u8]> {
+    match game {
+        "sfiii3" => Some(b"33S"),
+        "jojo" => Some(b"JJK"),
+        "jojoba" => Some(b"JJM"),
+        _ => None,
+    }
+}
+
+/// Where a BIOS keeps its own cart ID.
+pub const BIOS_ID: usize = 0x1_FEC0;
+
+/// Darksoft's changes taken back out of a plain program of his kit, for the official BIOS: ((address, his halfword,
+/// official halfword), what they are). The literals and the revision's halfwords by the rules above; the cart ID: the
+/// official one of the revision (`patch`: the name of its widescreen patch) where it is known, else the game code
+/// `code` (three letters) with his number after it; the sum bytes 067FEE07 and 06FFEE07 back to 00, as every
+/// official program of these games has them.
+pub fn undo_darksoft_changes(
+    game: &str,
+    image: &[u8],
+    patch: Option<&str>,
+    code: Option<&[u8]>,
+) -> (Vec<Change>, Vec<String>) {
+    let p16 = be16(image);
+    let mut out: BTreeMap<u32, (u16, u16)> = BTreeMap::new();
+    let mut notes: Vec<String> = Vec::new();
+    let list = |addrs: &[u32]| addrs.iter().map(|a| format!("{a:08X}")).collect::<Vec<_>>().join(", ");
+    for &(old, new) in literals(game) {
+        let hits: Vec<u32> = p16
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| ((w[0] as u32) << 16 | w[1] as u32) == new)
+            .map(|(i, _)| BASE + 4 * i as u32)
+            .collect();
+        for &a in &hits {
+            out.insert(a, ((new >> 16) as u16, (old >> 16) as u16));
+            out.insert(a + 2, (new as u16, old as u16));
+        }
+        if !hits.is_empty() {
+            notes.push(format!(
+                "{} literal(s) {new:08X} -> {old:08X} (the {} read from the BIOS again) at {}",
+                hits.len(),
+                if new == REGION_RAM { "region" } else { "no-CD flag" },
+                list(&hits)
+            ));
+        }
+    }
+    for group in revision(game) {
+        let there = group.iter().all(|&(a, _, his)| {
+            let off = (a - BASE) as usize;
+            off < image.len() && p16.get(off / 2) == Some(&his)
+        });
+        if there {
+            for &(a, old, his) in group.iter() {
+                out.insert(a, (his, old));
+            }
+            let addrs: Vec<u32> = group.iter().map(|c| c.0).collect();
+            notes.push(format!(
+                "{} halfword(s) of this revision back to the official ones: {}",
+                group.len(),
+                list(&addrs)
+            ));
+        }
+    }
+    let known = patch.and_then(|p| OFFICIAL_CART_ID.iter().find(|(n, _)| *n == p)).map(|(_, id)| id.to_vec());
+    let official: Option<Vec<u8>> = known.clone().or_else(|| {
+        code.map(|c| {
+            let mut v = c.to_vec();
+            v.extend_from_slice(&CART_ID[3..]);
+            v
+        })
+    });
+    let mut base = 0;
+    while base < image.len() {
+        let off = base + 0x7F_FFE0;
+        base += SIMM;
+        if image.get(off..off + 4) != Some(b"CAP-".as_slice())
+            || image.get(off + 4..off + 4 + CART_ID.len()) != Some(CART_ID)
+        {
+            continue;
+        }
+        let Some(official) = &official else {
+            notes.push(format!(
+                "cart ID at {:08X}: CAP-{} left (the game code of this game is not known here)",
+                BASE + off as u32,
+                String::from_utf8_lossy(CART_ID)
+            ));
+            continue;
+        };
+        let Some(now) = image.get(off + 4..off + 4 + official.len()) else { continue };
+        let mut padded = CART_ID.to_vec();
+        padded.resize(official.len().max(CART_ID.len()), b' ');
+        if now == official.as_slice() || now != padded.as_slice() {
+            continue;
+        }
+        for k in (0..official.len() + 4).step_by(2) {
+            let a = off + k;
+            let was = [image[a], image.get(a + 1).copied().unwrap_or(0)];
+            let mut want = was;
+            for j in 0..2 {
+                if (4..4 + official.len()).contains(&(k + j)) {
+                    want[j] = official[k + j - 4];
+                }
+            }
+            if want != was {
+                out.insert(BASE + a as u32, (u16::from_be_bytes(was), u16::from_be_bytes(want)));
+            }
+        }
+        notes.push(format!(
+            "cart ID at {:08X}: CAP-{} -> CAP-{}{}",
+            BASE + off as u32,
+            String::from_utf8_lossy(now),
+            String::from_utf8_lossy(official),
+            if known.is_some() {
+                ""
+            } else {
+                " (the game code the BIOS checks; the number after it is not known here, and the BIOS does not compare it)"
+            }
+        ));
+    }
+    for simm in 1..=2usize {
+        let off = (simm - 1) * SIMM + SUM_BYTE;
+        if off < image.len() && image[off] != 0 {
+            let h = p16[(off - 1) / 2];
+            out.insert(BASE + off as u32 - 1, (h, h & 0xFF00));
+            notes.push(format!("SIMM {simm} sum byte {:08X}: {:02X} -> 00", BASE + off as u32, image[off]));
+        }
+    }
+    (out.into_iter().map(|(a, (o, n))| (a, o, n)).collect(), notes)
+}
+
 /// Darksoft's changes for this program, printed; `stored` as dumped.
 pub fn show_changes(game: Option<&str>, stored: &[u8], key: Key, log: Log) -> Vec<Change> {
     let (changes, notes) = match key {
@@ -309,6 +456,42 @@ mod tests {
         assert_eq!(notes, vec!["1 halfword(s) of this revision: 061C9D5E"]);
         assert!(darksoft_changes(Some("sfiii3"), &img).0.is_empty()); // its addresses are in SIMM 2, not there
         assert!(darksoft_changes(Some("redearth"), &img).0.is_empty());
+    }
+
+    /// What darksoft_changes makes, undo_darksoft_changes takes out again (with the game code given).
+    #[test]
+    fn undo_takes_his_changes_out() {
+        let mut img = image(2);
+        put(&mut img, 0x0600_1000, &[0x00, 0x01, 0xFE, 0xCB]);
+        put(&mut img, 0x0600_2004, &[0x00, 0x01, 0xFE, 0xCC]);
+        put(&mut img, 0x0613_D9D4, &[0x20, 0x30, 0x00, 0x00, 0x20, 0x31]);
+        put(&mut img, 0x0638_FC62, &[0x00, 0x0A]);
+        put(&mut img, 0x067F_FFE0, b"CAP-JJM-120\0\0\0\0\0");
+        let official = img.clone();
+        let (changes, _) = darksoft_changes(Some("sfiii3"), &img);
+        for &(a, _, new) in &changes {
+            put(&mut img, a, &new.to_be_bytes());
+        }
+        img[SUM_BYTE] = 0xDB;
+        img[SIMM + SUM_BYTE] = 0xAE;
+        // the whole ID known by the patch
+        let (undo, notes) = undo_darksoft_changes("sfiii3", &img, Some("jojos-bizarre-adventure-990927"), None);
+        let mut back = img.clone();
+        for &(a, his, old) in &undo {
+            let off = (a - BASE) as usize;
+            assert_eq!(u16::from_be_bytes([back[off], back[off + 1]]), his);
+            back[off..off + 2].copy_from_slice(&old.to_be_bytes());
+        }
+        assert_eq!(back, official);
+        assert!(notes.iter().any(|n| n == "cart ID at 067FFFE0: CAP-33S-1   -> CAP-JJM-120"));
+        // only the game code known: the code goes back, his number stays
+        let (undo, notes) = undo_darksoft_changes("sfiii3", &img, None, Some(b"JJM"));
+        assert!(undo.contains(&(0x067F_FFE4, 0x3333, 0x4A4A)));
+        assert!(undo.contains(&(0x067F_FFE6, 0x532D, 0x4D2D)));
+        assert!(notes.iter().any(|n| n.starts_with("cart ID at 067FFFE0: CAP-33S-1 -> CAP-JJM-1 (the game code")));
+        // nothing known: left, and said so
+        let (_, notes) = undo_darksoft_changes("sfiii", &img, None, None);
+        assert!(notes.iter().any(|n| n.ends_with("left (the game code of this game is not known here)")));
     }
 
     #[test]
