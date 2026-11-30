@@ -45,8 +45,8 @@ table     make the instruction table of an official NO CD set. <set> is a MAME s
                            program holds, at every place the patch changes, exactly the bytes the patch
                            was made against; nothing is written when none does. Patches exist for New
                            Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202 and
-                           990128, JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 990608 (2nd Impact
-                           needs none)
+                           990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 990608 (2nd
+                           Impact needs none)
             --patches DIR  where the patch files are (default: the ones built into this program)
 convert   convert a raw program image (the bytes from 06000000 on, 8 or 16 MB) between the two forms.
             --to custom    the image is a plain (Standard SH2) program; writes <name>-custom.bin and the table

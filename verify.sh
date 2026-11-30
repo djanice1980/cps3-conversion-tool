@@ -38,6 +38,8 @@
 #   CPS3_PACK      a Darksoft pack folder, only read       (check-pack-*, fromdarksoft-*, todarksoft-*, copybank-*;
 #                                                           left out when it is not there)
 #   CPS3_BIOS      a key-0 BIOS file                       (extra mame-*; left out when it is not there)
+#   CPS3_SET_HFTF1015  a set of JoJo HFTF 991015, whose chips have the same names as 990927's, so it cannot sit in
+#                  CPS3_SETS as jojoba.zip too           (extras *-jojoba1015*; left out when it is not there)
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # local paths, kept out of the repository: a file verify.env next to this script that sets the variables
@@ -47,6 +49,7 @@ SETS="${CPS3_SETS:-sets}"
 IMGS="${CPS3_IMAGES:-images}"
 PACK="${CPS3_PACK:-pack}"
 BIOS="${CPS3_BIOS:-bios/custom-sh2-bios.u2}"
+HFTF1015="${CPS3_SET_HFTF1015:-sets-991015/jojoba.zip}"
 V="$HERE/target/verify"
 BIN="$HERE/target/release/cps3table"
 MODE="${1:-all}"
@@ -218,6 +221,13 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
     x tomame-jojo to-mame "$SETS/jojo.zip" --out @OUT@
     x tomame-jojoba to-mame "$SETS/jojoba.zip" --out @OUT@
     x tomame-jojo-mister to-mame "$SETS/jojo.zip" --mister --out @OUT@
+    # JoJo HFTF 991015, the last revision
+    if [ -f "$HFTF1015" ]; then
+        x identify-jojoba1015 identify "$HFTF1015"
+        x identify-jojoba1015-ultrabios identify "$HFTF1015" --ultrabios
+        x table-jojoba1015-widescreen-ultrabios table "$HFTF1015" --images --widescreen --ultrabios --out @OUT@
+        x tomame-jojoba1015-mister to-mame "$HFTF1015" --mister --out @OUT@
+    fi
     if [ -d "$V/bios-folder" ]; then
         x tomame-sfiii3-bios-folder to-mame "$SETS/sfiii3.zip" --mister --bios "$V/bios-folder" --out @OUT@
     fi
@@ -495,7 +505,7 @@ n=0; bad=""
 for f in "$HERE"/patches/*.json; do
     n=$((n + 1)); cmp -s "$f" "$PATCHES/$(basename "$f")" || bad="$bad $(basename "$f")"
 done
-if [ -z "$bad" ] && [ $n = 9 ]; then
+if [ -z "$bad" ] && [ $n = 10 ]; then
     echo "the patch files built into the Rust tool: the same bytes as the Python tool's ($n files)"
 else
     echo "the patch files built into the Rust tool: DIFFER:$bad ($n files)"; xfail=1

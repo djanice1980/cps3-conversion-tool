@@ -36,7 +36,7 @@ const BUTTONS6: &str = "<buttons names=\"Light Punch,Middle Punch,Heavy Punch,Li
 const BUTTONS_JOJO: &str = "<buttons names=\"Light,Middle,Heavy,Stand On,-,-,Start,Coin,Core credits\" \
                             default=\"A,B,X,Y,Start,Select,-\" count=\"4\"/>";
 
-const MAME_SETS: [Conf; 7] = [
+const MAME_SETS: [Conf; 8] = [
     Conf {
         patch: "bank0-sfiii-new-generation",
         mame: "sfiiina",
@@ -75,6 +75,16 @@ const MAME_SETS: [Conf; 7] = [
         id: "jojobanr1wo",
         year: 1999,
         title: "JoJo's Bizarre Adventure: Heritage for the Future (990927)",
+        buttons: BUTTONS_JOJO,
+    },
+    Conf {
+        patch: "jojos-bizarre-adventure-991015",
+        mame: "jojoban",
+        key: "jojoba",
+        eeprom: "jojobanr2",
+        id: "jojobanwo",
+        year: 1999,
+        title: "JoJo's Bizarre Adventure: Heritage for the Future (991015)",
         buttons: BUTTONS_JOJO,
     },
     Conf {

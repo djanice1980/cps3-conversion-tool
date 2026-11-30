@@ -1,7 +1,7 @@
 //! Recognizing a program, and this project's widescreen patches (port of that block of tools/cps3table.py and of
 //! its `identify` command).
 //!
-//! The nine patch files are built into the program (patches/ of this project, copies of the files of the CPS-3
+//! The ten patch files are built into the program (patches/ of this project, copies of the files of the CPS-3
 //! widescreen project); `--patches DIR` reads them from a folder instead.
 
 use crate::crypt::mask_table;
@@ -11,19 +11,20 @@ use crate::table::{GAMES, Key, Log, be16, bytes_of, game, read_file, read_set, s
 use std::path::Path;
 
 /// SHA-256 of the program as the official set stores it (the SIMM 1 and 2 chips interleaved).
-const OFFICIAL: [(&str, &str); 6] = [
+const OFFICIAL: [(&str, &str); 7] = [
     ("8ad7d630d0eb93c0d8541ca0f2699389415606fc69f79552a0f0f8cdee3e47ef", "Street Fighter III 3rd Strike 990512"),
     ("b34dc7bf6bcaf5e05e7f4254fcfa10d6e870c18f60adb16d91d3c9eae9c93fec", "Street Fighter III 3rd Strike 990608"),
     ("dcb6a22d7c9f0b1d7eedf404781206478570dcc8ae30d09e64ae1eb6380b3e12", "Red Earth / Warzard 961121"),
     ("7e5bea9b42534bdfdfabc9fefb8037c07323d82351efa83f8de978327586ee8f", "JoJo's Venture 990128"),
     ("14551eb0853bc92db2888a649770308083cc071241bb135aa7316f96283aac46", "JoJo's Bizarre Adventure (HFTF) 990927"),
+    ("f4388814c3c979cbcd0faafd540556062e805b42f60f70b77f7f04c78626a756", "JoJo's Bizarre Adventure (HFTF) 991015"),
     ("127ea590b588006b79cc787fb9cc1a4af9d6944bf2720fc518570a3001d52a87", "Street Fighter III 2nd Impact 970930"),
 ];
 
 /// (patch file, the program it was made for, the file as built in), tried in this order: the first that fits is
 /// the one. 4rd Strike is a hack of 3rd Strike 990608 that uses the room Makoto Fix's patch puts its code in, so
 /// its patch comes after.
-const WIDESCREEN: [(&str, &str, &str); 9] = [
+const WIDESCREEN: [(&str, &str, &str); 10] = [
     (
         "bank0-sfiii-new-generation",
         "Street Fighter III New Generation 970204",
@@ -41,6 +42,11 @@ const WIDESCREEN: [(&str, &str, &str); 9] = [
         "jojos-bizarre-adventure-990927",
         "JoJo's Bizarre Adventure (HFTF) 990927",
         include_str!("../patches/jojos-bizarre-adventure-990927.json"),
+    ),
+    (
+        "jojos-bizarre-adventure-991015",
+        "JoJo's Bizarre Adventure (HFTF) 991015",
+        include_str!("../patches/jojos-bizarre-adventure-991015.json"),
     ),
     (
         "bank5-sfiii-3rd-strike",
@@ -501,7 +507,7 @@ mod tests {
             vec!["widescreen patch: no patch files here (/no/such/folder); --patches DIR says where they are"]
         );
         assert!(load_patches(Some(env!("CARGO_MANIFEST_DIR"))).unwrap().is_empty());
-        assert_eq!(load_patches(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/patches"))).unwrap().len(), 9);
+        assert_eq!(load_patches(Some(concat!(env!("CARGO_MANIFEST_DIR"), "/patches"))).unwrap().len(), 10);
     }
 
     #[test]

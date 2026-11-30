@@ -50,8 +50,9 @@ fn revision(game: &str) -> &'static [&'static [Change]] {
         ]],
         // 3rd Strike 990512: dots in the date string and one data halfword (what the last is for is not known)
         "sfiii3" => &[&[(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)]],
-        // JoJo HFTF 990927: an asterisk in the title string
-        "jojoba" => &[&[(0x061C9D5E, 0x2020, 0x202A)]],
+        // JoJo HFTF 990927: an asterisk in the title string. 991015 (he made no version of it): the same halfword
+        // of the same string, which sits 0x4C lower there
+        "jojoba" => &[&[(0x061C9D5E, 0x2020, 0x202A)], &[(0x061C9D12, 0x2020, 0x202A)]],
         _ => &[],
     }
 }
