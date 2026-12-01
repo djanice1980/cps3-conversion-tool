@@ -44,6 +44,9 @@
 #   CPS3_BIOS      a key-0 BIOS file                       (extra mame-*; left out when it is not there)
 #   CPS3_SET_HFTF1015  a set of JoJo HFTF 991015, whose chips have the same names as 990927's, so it cannot sit in
 #                  CPS3_SETS as jojoba.zip too           (extras *-jojoba1015*; left out when it is not there)
+#   CPS3_UNICD     the unpacked files of one of Darksoft's "standard SH2" UniCD images (the folder with NG, WZ,
+#                  S1 ... in it), only read             (extras *-unicd-*; left out when it is not there)
+#   CPS3_UNICD_CUSTOM  the same of a "custom SH2" image    (extra error-identify-unicd-custom)
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # local paths, kept out of the repository: a file verify.env next to this script that sets the variables
@@ -54,6 +57,8 @@ IMGS="${CPS3_IMAGES:-images}"
 PACK="${CPS3_PACK:-pack}"
 BIOS="${CPS3_BIOS:-bios/custom-sh2-bios.u2}"
 HFTF1015="${CPS3_SET_HFTF1015:-sets-991015/jojoba.zip}"
+UNICD="${CPS3_UNICD:-unicd}"
+UNICD_CUSTOM="${CPS3_UNICD_CUSTOM:-unicd-custom}"
 V="$HERE/target/verify"
 BIN="$HERE/target/release/cps3table"
 MODE="${1:-all}"
@@ -293,6 +298,16 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
     x slots-dryrun-makoto-ultrabios slots --out @OUT@ --slot 6="$SETS/sfiii3nr1.zip" --widescreen 6 --makoto-fix 6
     x error-slots-makoto-no-slot slots --out @OUT@ --slot 4="$SETS/sfiii3nr1.zip" --makoto-fix 3
     x error-slots-makoto-990608 slots --out @OUT@ --slot 4="$SETS/sfiii3.zip" --makoto-fix 4
+    # a game folder of a UniCD image as a source
+    if [ -d "$UNICD/S1" ]; then
+        x identify-unicd-s1 identify "$UNICD/S1" --ultrabios
+        x identify-unicd-wz identify "$UNICD/WZ" --ultrabios
+        x identify-unicd-2i identify "$UNICD"
+        x slots-dryrun-unicd slots --out @OUT@ --slot 6="$UNICD/S1" --slot 1="$UNICD/WZ" --slot 2="$UNICD" --widescreen 6
+    fi
+    if [ -d "$UNICD_CUSTOM/S1" ]; then
+        x error-identify-unicd-custom identify "$UNICD_CUSTOM/S1"
+    fi
     x error-check-size check "$HERE/LICENSE" "$HERE/LICENSE"
     if [ $HAVE_PACK = 1 ]; then
         x tomame-pack-bank5-both to-mame "$PACK" --bank 5 --format both --bios "$SETS/sfiii3nr1.zip" --out @OUT@
@@ -344,6 +359,9 @@ pack_steps() {          # <step function>: the steps, in order. $copy and $src a
     $step todarksoft-dryrun-jojo-bank7 to-darksoft "$SETS/jojo.zip" --pack "$copy" --bank 7
     $step todarksoft-write-jojo-bank7 to-darksoft "$SETS/jojo.zip" --pack "$copy" --bank 7 --write
     $step todarksoft-write-redearth-ultrabios-bank2 to-darksoft "$SETS/redearth.zip" --ultrabios --pack "$copy" --bank 2 --write
+    if [ -d "$UNICD/S1" ]; then
+        $step todarksoft-write-unicd-s1-bank6 to-darksoft "$UNICD/S1" --widescreen --pack "$copy" --bank 6 --write
+    fi
     $step todarksoft-write-ours-ng-bank0 to-darksoft "$IMGS/ours-ng.bin" --pack "$copy" --bank 0 --no-gfx --write \
         --entry 0600F1B2
     # a key-0 set, with the graphics chips of another set (which has SIMM 6 too)

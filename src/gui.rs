@@ -305,6 +305,7 @@ fn recognition_lines(
     let mut shown = Vec::new();
     let mut patch_lines = false;
     let plain = format!("{source}: taken as a plain (Standard SH2) program");
+    let unicd = format!("{source}: a game folder of a UniCD image");
     for line in lines {
         if line.starts_with("recognized: ") {
             shown.push(line.clone());
@@ -317,7 +318,7 @@ fn recognition_lines(
             patch_lines = false;
         } else if patch_lines && line.starts_with("  ") {
             shown.push(line.clone()); // "  patches there are for: ..."
-        } else if line.starts_with(&plain) {
+        } else if line.starts_with(&plain) || line.starts_with(&unicd) {
             shown.push(line[source.len() + 2..].to_string());
             patch_lines = false;
         } else {
@@ -1714,7 +1715,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.sl_add)
-                    .hint_text("a set (.zip or folder) or a plain program image")
+                    .hint_text("a set (.zip or folder), a plain program image or a UniCD game folder")
                     .desired_width(FIELD)
                     .min_size(egui::vec2(FIELD, 0.0)),
             );
@@ -1725,6 +1726,18 @@ impl App {
             if ui.button("Add a set…").clicked() {
                 let mut path = String::new();
                 pick_file("Choose a MAME set (.zip) or a plain program image", &mut path, None);
+                self.add_set(&path);
+            }
+            if ui
+                .button("Add a folder…")
+                .on_hover_text(
+                    "A MAME set as a folder, or a game folder of one of Darksoft's \"standard SH2\" UniCD images \
+                     (NG, WZ, JO, JB, S1, S2 in the unpacked image; 2nd Impact is the image's own top folder).",
+                )
+                .clicked()
+            {
+                let mut path = String::new();
+                pick_folder("Choose a set folder or a UniCD game folder", &mut path);
                 self.add_set(&path);
             }
         });

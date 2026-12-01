@@ -18,9 +18,13 @@ use std::path::{Path, PathBuf};
 
 /// What each of Darksoft's own Standard SH2 banks is: SHA-256 of the SIMM 1 program with the sum byte 067FEE07
 /// set to 00 (as in the table of his SIMM 1 bytes) -> the game.
-const BANK_NAMES: [(&str, &str); 8] = [
+const BANK_NAMES: [(&str, &str); 9] = [
     ("e42487ce75185204db20c5630ffbcbcbf4c05158198acb4993a90bf386059774", "Street Fighter III New Generation 970204"),
     ("be0f6733c026086842fa253fa8730a23bc4688ecbe48fb206015f195b05d19b3", "Red Earth / Warzard 961121"),
+    (
+        "7c85c4735a81be23f3c665f28dd06d8dca835ec45e1547378f415fb1c05ffc4c",
+        "Red Earth / Warzard 961121 (with his Warzard fix of 2021-04-02)",
+    ),
     ("386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036", "Street Fighter III 2nd Impact 970930"),
     ("cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c", "JoJo's Venture 981202"),
     ("6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504", "JoJo's Bizarre Adventure (HFTF) 990913"),
@@ -331,6 +335,18 @@ fn slot_source(
         let stored = std::fs::read(path).map_err(|e| io_error(path, e))?;
         let of = given.and_then(game).map(|g| format!(" of {}", g.title)).unwrap_or_default();
         (stored, Key::Plain, given.map(str::to_string), format!("a plain program image{of}"))
+    } else if crate::unicd::is_unicd(path) {
+        let (stored, _, found) = crate::unicd::read_unicd(src)?;
+        let name = given.or(found).map(str::to_string);
+        let text = format!("a game folder of a UniCD image: {}", bank_name(&stored, patches).0);
+        if name.as_deref() == Some("sfiii2") {
+            return Ok((
+                format!("{text}; 2nd Impact has a wide screen setting of its own"),
+                (State::No, None),
+                SlotMakoto::Is(Makoto::No),
+            ));
+        }
+        (stored, Key::Plain, name, text)
     } else {
         // its "chips:" line belongs to the write, not the plan
         let (pre, stored) = read_set(src, rev, &mut |_: &str| {}).map_err(|e| {

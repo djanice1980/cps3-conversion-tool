@@ -135,8 +135,17 @@ on in `to-darksoft` and `slots`), so a 990512 set written into a pack gets it. W
 `to-darksoft --no-ultrabios`, and in `slots` as `--makoto-fix N,N|all`. It fits 990512 only, and the tool stops
 for any other program. In the window it is the box **Put in Darksoft's Makoto fix** (**Makoto fix** per slot in
 **Build a pack**), which can be ticked only where the fix fits and is not in already. `identify` and `pack-list`
-say where it fits or is in. I have not reproduced the reset, or its absence, in MAME or on a board: the fix is
-Darksoft's, and the tool writes his bytes.
+say where it fits or is in.
+
+Tested in MAME (machine `sfiii3nr1`, a two-player match with Makoto's health set to 1, so that the first knee
+of Ken's neutral throw is the KO): on the official 990512 the game stops for good 127 frames after the KO, when
+the throw lets go. It takes an illegal-instruction exception with the program counter at 00140013 and sits in
+the loop every fatal error of the game ends in; on a board that shows as a reset. With the fix, on the same
+inputs, Makoto falls, Ken wins the round and round 2 starts. Two controls on the official program run on
+normally: a punch as the KO, and the same throw without the KO. The halfword at 0638FC62 is the row Makoto's
+"caught by Ken's knee bash" script jumps to when she is dead: Capcom's 10 is the release row itself, so the row
+that sets up her fall never runs and the game calls through an empty table entry; 11 is the row the other
+characters' scripts point at. Not tested on a board, and only with the first knee as the KO.
 
 **Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold older revisions of them. There
 are widescreen patches for three newer ones as well, so you can put a newer revision into the bank instead, from
@@ -437,8 +446,9 @@ so this job needs no copy of it, and nothing is ever overwritten.
 2. **Pack to start from (only read):** choose a pack folder, or leave it empty to start with eight empty slots.
    The widescreen pack the CPS3 Widescreen app makes is a good start: its banks already have the patch and the
    fixes.
-3. **Your own sets:** press **Add a set...** for each set (.zip) or plain program image you want to use, or
-   paste its path into the field next to it and press **Add**. Each line says what the tool recognizes the set
+3. **Your own sets:** press **Add a set...** for each set (.zip) or plain program image you want to use,
+   **Add a folder...** for a set kept as a folder or a game folder of a UniCD image, or paste a path into the
+   field next to them and press **Add**. Each line says what the tool recognizes the set
    as and whether a widescreen patch fits it. **Remove** takes a set off the list. A merged set that holds
    several revisions of its game gets a **revision** list on its line: pick the one you want (the tool picks
    none for you), and every slot that gets this set gets that revision.
@@ -523,6 +533,43 @@ byte for byte, and the window made the same files as the command. What the Pytho
 against is in the [guide, job 6](https://github.com/djanice1980/CPS3-widescreen/blob/main/docs/cps3table.md): the NOS files were checked against the cps3-nos project's own
 converter. **The NOS files have NOT been run on such a kit, and nothing of this job has run on a real board.**
 
+
+### A game from one of Darksoft's UniCD images
+
+`identify`, `to-darksoft` and `slots` (and **Build a pack** in the window, with **Add a folder...**) also take a
+game folder of one of Darksoft's UniCD images as the source. Unpack the image first: on Windows 10 and 11 a
+double click on the `.iso` opens it as a drive; on Linux most file managers open or mount an `.iso`, and
+`bsdtar -xf <image>.iso -C <new folder>` unpacks one (bsdtar is part of libarchive, which most distributions
+install).
+
+| Folder in the image | Game |
+|---|---|
+| `NG` | New Generation |
+| `WZ` | Warzard |
+| the top folder itself | 2nd Impact |
+| `JO` | JoJo's Venture |
+| `JB` | JoJo's Bizarre Adventure (HFTF) |
+| `S1` | 3rd Strike 990512 |
+| `S2` | 3rd Strike 990608 (in the "4th Strike" image: 4rd Strike) |
+
+What I found by comparing the seven images I have with the 2021-04-02 UltraSIMM pack:
+
+- The programs of the **"standard SH2"** images are the pack's Standard SH2 banks: plain programs with Darksoft's
+  changes in them. The "Unmodified" images match the pack byte for byte except his two later fixes: `WZ` lacks
+  the Warzard fix and `S1` the Makoto fix. `S1` of "Unmodified_MakotoFix" has the Makoto fix and is the pack's
+  bank 5 to the byte. The images without "Unmodified" in the name differ from those by 4 to 15 bytes per game.
+- The programs of the **"custom SH2"** images are the pack's Custom SH2 banks. The tool does not take those: use
+  the same game from the "standard SH2" image, which holds the same program plain. The Custom form is made from
+  it.
+- The graphics files are the SIMMs' contents; a game's chips come out the same as its MAME set's, apart from
+  Darksoft's sum bytes.
+
+With Darksoft's changes on (the default), a `WZ` folder gets the Warzard fix and an `S1` folder the Makoto fix when
+they lack them. The tool says which game a folder is by a title text in the program; `--game` overrides it.
+
+Tested: slot 6 of a pack written from `S1` of "standard_SH2_V4_Unmodified_MakotoFix" with the widescreen patch is
+byte for byte the slot written from the pack's own bank 5, in all 13 files. Nothing made from a UniCD folder has
+run on a board.
 
 ## The window
 
@@ -755,7 +802,8 @@ keep them to yourself):
 `--ultrabios` makes, before the table is built, the changes Darksoft makes to a game for his UltraSIMM kit, read
 off his own files: the region is read from the RAM byte his BIOS menu sets (and in 3rd Strike the no-CD flag from
 its RAM byte), the cart ID becomes CAP-33S-1, and for Red Earth 961121 the CD-drive check is taken out (without
-that its official program stops at "NO CD-ROM DRIVE" on his BIOS). So table and images are those of the program
+that its official program stops at "NO CD-ROM DRIVE" on his BIOS), and so is the call that sends a command to the
+CD drive (his Warzard fix of the 2021-04-02 pack). So table and images are those of the program
 as it sits in a bank of his pack. It is on by default in `to-darksoft`.
 
 `--widescreen` applies the CPS-3 widescreen project's patch before the table is built (in `table` and in

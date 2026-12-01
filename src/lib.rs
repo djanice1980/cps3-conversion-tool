@@ -17,6 +17,7 @@
 //! * [`slots`]: the commands `pack-list`, `slots` (a new pack, slot by slot) and `to-nos` (the files of a cps3-nos kit)
 //! * [`widescreen`]: recognizing a program, this project's widescreen patches, the command `identify`
 //! * [`tomame`]: the command `to-mame` (the widescreen game as a MAME set and as MiSTer files)
+//! * [`unicd`]: a game folder of one of Darksoft's UniCD images as a source
 //! * [`kit`]: what Darksoft changes in a game for his UltraSIMM kit, and the sum bytes of the SIMM check
 
 pub mod crypt;
@@ -28,4 +29,5 @@ pub mod sh2map;
 pub mod slots;
 pub mod table;
 pub mod tomame;
+pub mod unicd;
 pub mod widescreen;

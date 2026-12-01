@@ -472,6 +472,24 @@ pub fn cmd_identify(a: &IdentifyArgs, log: Log) -> Result<Identified, String> {
     let source = Path::new(&a.source);
     let given_game = a.game.as_deref().filter(|g| !g.is_empty());
     let patches = a.patches.as_deref();
+    if crate::unicd::is_unicd(source) {
+        let (stored, gfx, found) = crate::unicd::read_unicd(&a.source)?;
+        let name = given_game.or(found);
+        let of = match name {
+            Some(g) => {
+                format!(" of {}", game(g).map(|x| x.title).ok_or_else(|| format!("{g}: not a game this knows"))?)
+            }
+            None => String::new(),
+        };
+        log(&format!(
+            "{}: a game folder of a UniCD image, a plain (Standard SH2) program{of}; {} graphics chips",
+            a.source,
+            gfx.len()
+        ));
+        let (stored, patch) = identify(name, stored, Key::Plain, a.ultrabios, patches, false, false, log)?;
+        let makoto = Some(makoto_state(&stored));
+        return Ok(Identified { patch: patch.map(|p| p.name.to_string()), makoto });
+    }
     if source.is_file() && !crate::pack::is_zip(source) {
         let stored = read_file(&a.source)?;
         if stored.len() != SIMM && stored.len() != 2 * SIMM {

@@ -564,6 +564,17 @@ pub fn cmd_to_darksoft(a: &ToDarksoftArgs, log: Log) -> Result<(), String> {
         }
         log(&format!("{}: taken as a plain (Standard SH2) program", a.source));
         (stored, Key::Plain, given_game)
+    } else if crate::unicd::is_unicd(source) {
+        let (stored, chips, found) = crate::unicd::read_unicd(&a.source)?;
+        let name = given_game.or(found.map(str::to_string));
+        let of = name.as_deref().and_then(game).map(|g| format!(" of {}", g.title)).unwrap_or_default();
+        log(&format!(
+            "{}: a game folder of a UniCD image, a plain (Standard SH2) program{of}; {} graphics chips",
+            a.source,
+            chips.len()
+        ));
+        gfx = chips;
+        (stored, Key::Plain, name)
     } else {
         let (pre, stored) = read_set(&a.source, a.rev.as_deref(), log)?;
         let name = given_game.unwrap_or_else(|| pre.clone());

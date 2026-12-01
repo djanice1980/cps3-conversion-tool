@@ -65,24 +65,32 @@ pub fn makoto_state(plain: &[u8]) -> Makoto {
     }
 }
 
+/// His Warzard fix (the 2021-04-02 pack, file ..._WarzardFIX.bin; not in 2021-01-09): at 060024C0 the call (jsr @r3)
+/// to the routine at 0600E864, which writes a command to the CD drive's SCSI controller at 05140000, becomes a nop.
+/// An instruction: his Custom file stores the nop encrypted.
+pub const WARZARD_FIX: &[Change] = &[(0x060024C0, 0x430B, 0x0009)];
+
 /// Changes of one revision, (address, official halfword, his): made only where every official halfword is there.
 fn revision(game: &str) -> &'static [&'static [Change]] {
     match game {
         // Red Earth 961121: the CD-drive routine at 06003AB4 returns at once (rts / nop), the check at 0601F50A
         // always passes (tst r0,r0 -> cmp/eq r0,r0), and the region values are mapped to this BIOS's numbering.
         // Without these the official program stops at "NO CD-ROM DRIVE".
-        "redearth" | "warzard" => &[&[
-            (0x06003AB4, 0xD030, 0x000B),
-            (0x06003AB6, 0x6101, 0x0009),
-            (0x06010DF4, 0x8802, 0x8808),
-            (0x06010E0C, 0x8808, 0x8802),
-            (0x06010E14, 0x62DF, 0xE200),
-            (0x06010E24, 0xE300, 0xE301),
-            (0x060110DE, 0xC90F, 0xE000),
-            (0x06011120, 0x8804, 0x8877),
-            (0x06011122, 0x8B22, 0x8B5A),
-            (0x0601F50A, 0x2008, 0x3000),
-        ]],
+        "redearth" | "warzard" => &[
+            &[
+                (0x06003AB4, 0xD030, 0x000B),
+                (0x06003AB6, 0x6101, 0x0009),
+                (0x06010DF4, 0x8802, 0x8808),
+                (0x06010E0C, 0x8808, 0x8802),
+                (0x06010E14, 0x62DF, 0xE200),
+                (0x06010E24, 0xE300, 0xE301),
+                (0x060110DE, 0xC90F, 0xE000),
+                (0x06011120, 0x8804, 0x8877),
+                (0x06011122, 0x8B22, 0x8B5A),
+                (0x0601F50A, 0x2008, 0x3000),
+            ],
+            WARZARD_FIX,
+        ],
         // 3rd Strike 990512: his Makoto fix (above)
         "sfiii3" => &[MAKOTO_FIX],
         // JoJo HFTF 990927: an asterisk in the title string. 991015 (he made no version of it): the same halfword
@@ -159,6 +167,11 @@ pub fn darksoft_changes(game: Option<&str>, image: &[u8]) -> (Vec<Change>, Vec<S
             if *group == MAKOTO_FIX {
                 notes.push(format!(
                     "his Makoto fix (the Ken vs Makoto reset; the date reads 99.05.12): {}",
+                    list(&addrs)
+                ));
+            } else if *group == WARZARD_FIX {
+                notes.push(format!(
+                    "his Warzard fix of 2021-04-02 (a call that commands the CD drive taken out): {}",
                     list(&addrs)
                 ));
             } else {
@@ -385,9 +398,10 @@ pub fn show_changes(game: Option<&str>, stored: &[u8], key: Key, log: Log) -> Ve
 /// are 4C AD 9C A0 DF 21 04 9D for banks 0 to 7). So his byte is kept here for each of his own SIMM 1 files,
 /// Standard and Custom, of the 2021-01-09 pack: SHA-256 of the SIMM 1 program with that byte set to 00 -> his
 /// byte.
-const DARKSOFT_SIMM1: [(&str, u8); 15] = [
+const DARKSOFT_SIMM1: [(&str, u8); 17] = [
     ("e42487ce75185204db20c5630ffbcbcbf4c05158198acb4993a90bf386059774", 0xFD), // bank 0 New Generation, Standard SH2
     ("be0f6733c026086842fa253fa8730a23bc4688ecbe48fb206015f195b05d19b3", 0x03), // bank 1 Red Earth / Warzard, Standard SH2
+    ("7c85c4735a81be23f3c665f28dd06d8dca835ec45e1547378f415fb1c05ffc4c", 0x03), // the same of 2021-04-02 (his Warzard fix)
     ("386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036", 0xDD), // bank 2 2nd Impact, Standard SH2
     ("cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c", 0xF6), // bank 3 JoJo's Venture, Standard SH2
     ("6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504", 0xC4), // bank 4 JoJo HFTF, Standard SH2
@@ -396,6 +410,7 @@ const DARKSOFT_SIMM1: [(&str, u8); 15] = [
     ("5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5", 0x00), // bank 7 4rd Strike, both files
     ("65ef7ce2057ffe4d0e06f549c9a84d264427422d5e9f10f2afddf338c1c209a6", 0x6C), // bank 0 New Generation, Custom SH2
     ("fae7dc20950876d098afefec24093b594de9f38a8a3602ed1031f546b50f235a", 0x49), // bank 1 Red Earth / Warzard, Custom SH2
+    ("5afb8ce2f713b4b42a004ab4371ecc86de5c016619664358c2e610903bfb9a8c", 0x49), // the same of 2021-04-02 (his Warzard fix)
     ("5f7e5b201c14398365f44a8c544a083cb4cd033e91781e2ab6f7b49fa40d4b56", 0x2E), // bank 2 2nd Impact, Custom SH2
     ("7354f1c43240be34cbe500217b673e363d376e6e4da8463790768f275b29239f", 0x86), // bank 3 JoJo's Venture, Custom SH2
     ("db3f5cd22fc7f62684db4d012f3d9cd4d1a46449461c2a99781c43f665d6d519", 0xD1), // bank 4 JoJo HFTF, Custom SH2

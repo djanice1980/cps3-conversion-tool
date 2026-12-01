@@ -47,7 +47,8 @@ table     make the instruction table of an official NO CD set. <set> is a MAME s
             --ultrabios    make, before the table is built, the changes Darksoft makes to a game for his
                            UltraSIMM kit: the region is read from the RAM byte his BIOS menu sets (in 3rd
                            Strike the no-CD flag too), the cart ID becomes CAP-33S-1, and for Red Earth 961121
-                           the CD-drive check is taken out
+                           the CD-drive check is taken out, and the call that commands the CD drive
+                           (his Warzard fix of the 2021-04-02 pack)
             --widescreen   apply this project's widescreen patch first, when one fits the program, so the
                            table and the images are those of the widescreen game. A patch fits when the
                            program holds, at every place the patch changes, exactly the bytes the patch
@@ -124,7 +125,10 @@ slots     make a NEW pack folder with the game of your choice in each of the eig
             --slot N=SOURCE     what goes into slot N (0 to 7); may be given up to eight times. SOURCE is
                                 bank:K (bank K of --pack: Standard SH2 program, Custom SH2 program and
                                 graphics, byte for byte, as copy-bank does) or a set or plain image of
-                                yours (written as to-darksoft writes it)
+                                yours (written as to-darksoft writes it). A set of yours may also be a
+                                game folder of one of Darksoft's \"standard SH2\" UniCD images, unpacked
+                                (NG, WZ, JO, JB, S1, S2; the image's top folder is 2nd Impact): its
+                                program is his Standard version of the game, its graphics come along
             --widescreen N,N|all    the slots to put the widescreen patch into; a slot named here and not
                                 with --slot is the pack's own bank; a number named must have a patch that
                                 fits, \"all\" takes the slots where one does. For a bank of the pack its
