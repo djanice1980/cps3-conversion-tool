@@ -136,6 +136,12 @@ slots     make a NEW pack folder with the game of your choice in each of the eig
                                 them), patched and written again with a table of this tool
             --makoto-fix N,N|all    the slots to put the Makoto fix (see table) into, in the same way; a
                                 number named must hold 3rd Strike 990512, \"all\" takes the slots that do
+            --standard-fix, --no-standard-fix
+                                correct Darksoft's Standard SH2 file of 2nd Impact in every slot of the new
+                                pack that holds it (default: do). 2nd Impact's official program is in the
+                                Custom (key 0) form; his Standard file is that program decoded, and it
+                                still holds 348 instruction halfwords encrypted. The Standard program is
+                                made anew from the bank's Custom program; the graphics stay as they are
             --game N=NAME       the game of slot N, for a plain image (or a set with chips this tool does
                                 not name)
             --rev N=TEXT        for a set of slot N that holds several revisions: which one (a part of its
@@ -394,7 +400,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                     "nos",
                     "patches",
                 ],
-                switches: &["ultrabios", "no-ultrabios", "sums", "no-sums", "write"],
+                switches: &["ultrabios", "no-ultrabios", "sums", "no-sums", "standard-fix", "no-standard-fix", "write"],
             };
             let p = parse(rest, &spec).map_err(usage)?;
             positionals(&p, &[]).map_err(usage)?;
@@ -412,6 +418,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
                 makoto_fix: p.last("makoto-fix"),
                 game: p.all("game"),
                 rev: p.all("rev"),
+                standard_fix: p.toggle("standard-fix", true),
                 no_gfx: p.last("no-gfx"),
                 ultrabios: p.toggle("ultrabios", true),
                 sums: p.toggle("sums", true),
@@ -579,6 +586,7 @@ fn command(cmd: &str, rest: &[String], log: &mut dyn FnMut(&str)) -> Result<(), 
             let a = ToDarksoftArgs {
                 source: p.positional[0].clone(),
                 image: None,
+                key0: false,
                 pack: required(&p, "pack").map_err(usage)?,
                 bank: required_number(&p, "bank").map_err(usage)?,
                 game: game_choice(&p).map_err(usage)?,

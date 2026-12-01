@@ -706,6 +706,8 @@ struct App {
     sl_ultrabios: bool,
     /// The sum bytes for the test menu's SIMM check: on when the program starts.
     sl_sums: bool,
+    /// Correct Darksoft's Standard SH2 file of 2nd Impact: on when the program starts.
+    sl_std_fix: bool,
     sl_out: String,
     sl_nos_on: bool,
     sl_nos: String,
@@ -872,6 +874,7 @@ impl App {
             td_sums: true,
             sl_ultrabios: true,
             sl_sums: true,
+            sl_std_fix: true,
             check_from_pack: true,
             ..Default::default()
         }
@@ -1385,6 +1388,7 @@ impl App {
             let job = Job::ToDarksoft(ToDarksoftArgs {
                 source: self.td_source.trim().to_string(),
                 image: None,
+                key0: false,
                 pack: self.td_pack.trim().to_string(),
                 bank: self.td_bank as i64,
                 game: game_name(self.td_game),
@@ -1587,6 +1591,7 @@ impl App {
             makoto_fix: if fix.is_empty() { None } else { Some(fix.join(",")) },
             ultrabios: self.sl_ultrabios,
             sums: self.sl_sums,
+            standard_fix: self.sl_std_fix,
             nos: if self.sl_nos_on { given(&self.sl_nos) } else { None },
             write,
             ..Default::default()
@@ -1802,6 +1807,11 @@ impl App {
         .on_hover_text("For the sets and images written. On unless you untick it.");
         ui.checkbox(&mut self.sl_sums, "sum bytes for the test menu's SIMM check")
             .on_hover_text("For the sets and images written. On unless you untick it.");
+        ui.checkbox(&mut self.sl_std_fix, "correct Darksoft's Standard SH2 file of 2nd Impact").on_hover_text(
+            "His Standard SH2 file of 2nd Impact still holds 348 instruction halfwords encrypted. With this on, every \
+             slot of the new pack that holds that file gets the Standard program made anew from the bank's Custom \
+             program, which is the official program. On unless you untick it.",
+        );
         ui.add_space(4.0);
         egui::Grid::new("sl_out").num_columns(3).min_col_width(LABELS).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("New pack folder");

@@ -480,6 +480,9 @@ pub struct ToDarksoftArgs {
     /// The program itself, as a plain (Standard SH2) image, instead of a file: `slots` hands over a bank of a
     /// pack this way.
     pub image: Option<Vec<u8>>,
+    /// `image` is the Custom SH2 program of a 2nd Impact bank (key 0), to be read as the cartridge reads it:
+    /// `slots` corrects Darksoft's Standard file of that game this way.
+    pub key0: bool,
     /// The folder that holds "SIMM 1-2" and "SIMM 3-6": a COPY.
     pub pack: String,
     pub bank: i64,
@@ -517,6 +520,7 @@ impl Default for ToDarksoftArgs {
         ToDarksoftArgs {
             source: String::new(),
             image: None,
+            key0: false,
             pack: String::new(),
             bank: 0,
             game: None,
@@ -562,8 +566,13 @@ pub fn cmd_to_darksoft(a: &ToDarksoftArgs, log: Log) -> Result<(), String> {
                 a.source
             ));
         }
-        log(&format!("{}: taken as a plain (Standard SH2) program", a.source));
-        (stored, Key::Plain, given_game)
+        if a.key0 {
+            log(&format!("{}: its Custom SH2 program, read as the cartridge reads it", a.source));
+            (stored, Key::Zero, Some("sfiii2".to_string()))
+        } else {
+            log(&format!("{}: taken as a plain (Standard SH2) program", a.source));
+            (stored, Key::Plain, given_game)
+        }
     } else if crate::unicd::is_unicd(source) {
         let (stored, chips, found) = crate::unicd::read_unicd(&a.source)?;
         let name = given_game.or(found.map(str::to_string));
@@ -594,7 +603,7 @@ pub fn cmd_to_darksoft(a: &ToDarksoftArgs, log: Log) -> Result<(), String> {
         (stored, key, Some(name))
     };
     // a set is looked up by its checksum; a plain image is not
-    let official = key != Key::Plain;
+    let official = key != Key::Plain && !a.key0;
     let (stored, patch) =
         identify(name.as_deref(), stored, key, a.ultrabios, a.patches.as_deref(), official, a.makoto_fix, log)?;
     let (stored, key, marks) = widescreen(stored, key, patch, a.widescreen, log)?;

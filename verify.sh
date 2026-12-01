@@ -234,6 +234,7 @@ extras() {              # <py | rs> [list]: with "list", only fill EXTRAS with t
         # --widescreen alone names the pack's own bank; "all" takes every bank a patch fits
         x slots-dryrun-own-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:5 --widescreen 1,4
         x slots-dryrun-all-banks slots --out @OUT@ --pack "$PACK" --widescreen all
+        x slots-dryrun-no-standard-fix slots --out @OUT@ --pack "$PACK" --slot 1=bank:5 --no-standard-fix
         x error-slots-widescreen-no-patch slots --out @OUT@ --pack "$PACK" --widescreen 2
         x error-slots-game-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --game 1=sfiii3
         x error-slots-nogfx-bank slots --out @OUT@ --pack "$PACK" --slot 1=bank:2 --no-gfx 1

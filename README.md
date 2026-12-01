@@ -219,7 +219,11 @@ In the window: the first is **Advanced**, **Take a bank apart**, the second is t
 **leave the bank's graphics as they are** ticked.
 
 **Bank 2, 2nd Impact,** gets no widescreen patch, but its Standard SH2 file has a fix (348 instructions that
-Darksoft's file still holds encrypted). From your official set:
+Darksoft's file still holds encrypted). **Build a pack** and `slots` make that fix by themselves: every slot of the
+new pack that holds Darksoft's Standard file of 2nd Impact gets the Standard program made anew from the bank's
+own Custom program, which is the official program with his changes. The plan says so for each such slot; the
+box **correct Darksoft's Standard SH2 file of 2nd Impact** (`--no-standard-fix` as a command) turns it off. No
+set of yours is needed for it, and the graphics stay as they are. From your official set it is the same program:
 
 ```bash
 ./cps3table to-darksoft sfiii2n.zip --pack "<copy of the pack>" --bank 2 --write

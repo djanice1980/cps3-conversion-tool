@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "cps3table"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "crc32fast",
  "eframe",

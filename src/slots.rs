@@ -36,9 +36,35 @@ const BANK_NAMES: [(&str, &str); 9] = [
     ("5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5", "Street Fighter III 4rd Strike"),
 ];
 
-/// The game a program is, by its title text, for a program that no checksum and no patch names (2nd Impact with
-/// its Standard file corrected, above all: it has no patch). Looked for in the plain program in this order, the
-/// first found is the one: 3rd Strike still holds 2nd Impact's title, and HFTF holds "VENTURE".
+/// Darksoft's Standard SH2 file of 2nd Impact (in BANK_NAMES above). 2nd Impact is officially a key-0 program, so
+/// his Custom file is the official program and his Standard file is that program decoded with his table: where the
+/// table lacks an instruction (348 halfwords), the Standard file still holds it encrypted. `slots` makes the
+/// Standard program anew from the bank's Custom program.
+const DARKSOFT_2I: &str = "386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036";
+/// That program with every instruction decoded (the same SHA-256 rule): what `slots` writes, and what the official
+/// set gives with Darksoft's changes.
+const CORRECTED: [(&str, &str); 1] = [(
+    "86c1e4b98b4d9d0fb81c91802d493d6c78df9adade0a8f090c9ce3e7dc95c762",
+    "Street Fighter III 2nd Impact 970930, the Standard SH2 file corrected",
+)];
+const STD_FIX_NOTE: &str = "; its Standard SH2 program corrected (Darksoft's file leaves instructions encrypted)";
+
+fn simm1_hash(std_img: &[u8]) -> String {
+    let mut simm1 = std_img[..SIMM.min(std_img.len())].to_vec();
+    if let Some(b) = simm1.get_mut(SUM_BYTE) {
+        *b = 0;
+    }
+    sha256_hex(&simm1)
+}
+
+/// Is this Standard SH2 program Darksoft's own file of 2nd Impact?
+pub fn standard_fix_fits(std_img: &[u8]) -> bool {
+    simm1_hash(std_img) == DARKSOFT_2I
+}
+
+/// The game a program is, by its title text, for a program that no checksum and no patch names. Looked for in the
+/// plain program in this order, the first found is the one: 3rd Strike still holds 2nd Impact's title, and HFTF
+/// holds "VENTURE".
 const BANK_MARKS: [(&[u8], &str); 5] = [
     (b"3rd STRIKE", "Street Fighter III 3rd Strike"),
     (b"STREET FIGHTER $ 2ND IMPACT", "Street Fighter III 2nd Impact"),
@@ -70,11 +96,10 @@ pub fn bank_name(std_img: &[u8], patches: &[Patch]) -> (String, bool) {
 }
 
 fn bank_name_of(std_img: &[u8], patches: &[Patch]) -> (String, bool) {
-    let mut simm1 = std_img[..SIMM.min(std_img.len())].to_vec();
-    if let Some(b) = simm1.get_mut(SUM_BYTE) {
-        *b = 0;
+    let hash = simm1_hash(std_img);
+    if let Some((_, name)) = CORRECTED.iter().find(|(h, _)| *h == hash) {
+        return (name.to_string(), false);
     }
-    let hash = sha256_hex(&simm1);
     let known = BANK_NAMES.iter().find(|(h, _)| *h == hash).map(|(_, name)| *name);
     let mut fits: Option<&str> = None;
     for p in patches {
@@ -250,6 +275,8 @@ pub struct SlotsArgs {
     pub game: Vec<String>,
     /// For a set of a slot that holds several revisions: which one, as "N=TEXT" (a part of its chip names).
     pub rev: Vec<String>,
+    /// Correct Darksoft's Standard SH2 file of 2nd Impact wherever the new pack holds it. On by default.
+    pub standard_fix: bool,
     /// The slots given a set or image whose graphics stay as the new pack has them: "N,N" or "all" (every such
     /// slot).
     pub no_gfx: Option<String>,
@@ -279,6 +306,7 @@ impl Default for SlotsArgs {
             makoto_fix: None,
             game: Vec::new(),
             rev: Vec::new(),
+            standard_fix: true,
             no_gfx: None,
             ultrabios: true,
             sums: true,
@@ -510,6 +538,8 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
     let mut wide_slots = slot_numbers(a.widescreen.as_deref(), "--widescreen")?;
     let fix_all = a.makoto_fix.as_deref() == Some("all");
     let mut fix_slots = slot_numbers(a.makoto_fix.as_deref(), "--makoto-fix")?;
+    // slots that hold Darksoft's Standard file of 2nd Impact: corrected
+    let mut std_fix: BTreeSet<usize> = BTreeSet::new();
     // slots that --widescreen or --makoto-fix alone name: the pack's own bank, changed
     let mut own: BTreeSet<usize> = BTreeSet::new();
     for (what, slots, every) in [("--widescreen", &wide_slots, wide_all), ("--makoto-fix", &fix_slots, fix_all)] {
@@ -578,6 +608,20 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
         let want = wide_slots.contains(&n);
         let (text, state, mstate, mut line) = match plan.get(&n) {
             None => {
+                if let Some(pack) = pack
+                    && a.standard_fix
+                {
+                    let std_img = pack_program_read(pack, n, "Standard")?;
+                    if standard_fix_fits(&std_img) {
+                        log(&format!(
+                            "  slot {n}: as the pack has it ({}){STD_FIX_NOTE}",
+                            bank_name(&std_img, &patches).0
+                        ));
+                        plan.insert(n, Source::Bank(n));
+                        std_fix.insert(n);
+                        continue;
+                    }
+                }
                 log(&format!("  slot {n}: {}", if pack.is_some() { "as the pack has it" } else { "empty" }));
                 continue;
             }
@@ -586,6 +630,9 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
                 let (text, _) = bank_name(&std_img, &patches);
                 let (state, _) = fit_state(&std_img, &patches);
                 let line = format!("  slot {n}: bank {src} of the pack ({text})");
+                if a.standard_fix && standard_fix_fits(&std_img) {
+                    std_fix.insert(n);
+                }
                 (text, state, SlotMakoto::Is(makoto_state(&std_img)), line)
             }
             Some(Source::File(src)) => {
@@ -646,8 +693,11 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
         if !puts.is_empty() {
             line.push_str(&format!(", with {} put in", puts.join(" and ")));
         }
+        if std_fix.contains(&n) {
+            note.push_str(STD_FIX_NOTE);
+        }
         line.push_str(&note);
-        if own.contains(&n) && !wide_slots.contains(&n) && !fix_slots.contains(&n) {
+        if own.contains(&n) && !wide_slots.contains(&n) && !fix_slots.contains(&n) && !std_fix.contains(&n) {
             // the pack's own bank, and nothing to put into it
             log(&format!("  slot {n}: as the pack has it ({text}){note}"));
             plan.remove(&n);
@@ -678,6 +728,7 @@ pub fn cmd_slots(a: &SlotsArgs, log: Log) -> Result<(), String> {
         revs: &revs,
         wide_slots: &wide_slots,
         fix_slots: &fix_slots,
+        std_fix: &std_fix,
         keep_gfx: &keep_gfx,
     };
     write_slots(a, pack, &planned, log).map_err(|e| {
@@ -708,12 +759,13 @@ struct Planned<'a> {
     revs: &'a BTreeMap<usize, String>,
     wide_slots: &'a BTreeSet<usize>,
     fix_slots: &'a BTreeSet<usize>,
+    std_fix: &'a BTreeSet<usize>,
     keep_gfx: &'a BTreeSet<usize>,
 }
 
 /// The writing part of slots: each planned slot into the new pack `a.out`.
 fn write_slots(a: &SlotsArgs, pack: Option<&str>, planned: &Planned, log: Log) -> Result<(), String> {
-    let Planned { plan, games, revs, wide_slots, fix_slots, keep_gfx } = *planned;
+    let Planned { plan, games, revs, wide_slots, fix_slots, std_fix, keep_gfx } = *planned;
     let changed = |n: usize| wide_slots.contains(&n) || fix_slots.contains(&n);
     let variants: Vec<Option<String>> = match &a.gfx_variant {
         Some(v) => vec![Some(v.clone())],
@@ -722,6 +774,7 @@ fn write_slots(a: &SlotsArgs, pack: Option<&str>, planned: &Planned, log: Log) -
     let to_darksoft = |source: String, n: usize| ToDarksoftArgs {
         source,
         image: None,
+        key0: false,
         pack: a.out.clone(),
         bank: n as i64,
         game: None,
@@ -761,8 +814,23 @@ fn write_slots(a: &SlotsArgs, pack: Option<&str>, planned: &Planned, log: Log) -
                             log,
                         )?;
                     }
-                } else if !changed(n) {
+                } else if !changed(n) && !std_fix.contains(&n) {
                     log(&format!("bank {n} is the pack's own already: nothing to do"));
+                }
+                if std_fix.contains(&n) {
+                    log(
+                        "Darksoft's Standard SH2 file of 2nd Impact leaves instructions encrypted: the Standard program \
+                         is made anew from the bank's Custom program (the official program with his changes)",
+                    );
+                    let image = pack_program_read(source_pack, *src, "Custom")?;
+                    let args = ToDarksoftArgs {
+                        image: Some(image),
+                        key0: true,
+                        widescreen: false,
+                        makoto_fix: false,
+                        ..to_darksoft(format!("bank {src} of the pack"), n)
+                    };
+                    cmd_to_darksoft(&args, log)?;
                 }
                 if changed(n) {
                     // a bank of a pack is taken as it is: Darksoft's changes are in it or not, as the pack has them
